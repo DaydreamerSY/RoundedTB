@@ -16,6 +16,8 @@ namespace RoundedTB
             public LocalPInvoke.RECT TaskbarRect { get; set; } // Bounding box for the taskbar
             public LocalPInvoke.RECT TrayRect { get; set; }  // Bounding box for the tray (dynamic)
             public LocalPInvoke.RECT AppListRect { get; set; } // Bounding box for the list of pinned & open apps (dynamic)
+            public LocalPInvoke.RECT WidgetsRect { get; set; } // Bounding box for the widgets button (Windows 11 22H2+, empty when not present)
+            public bool UsesModernLayout { get; set; } // True when the rects above came from UI Automation (Windows 11 22H2+)
             public IntPtr RecoveryHrgn { get; set; } // Pointer to the recovery region for any given taskbar. Defaults to IntPtr.Zero
             public double ScaleFactor { get; set; } // The scale factor of the monitor the taskbar is on
             public string TaskbarRes { get; set; } // Resolution of the taskbar as text
@@ -44,6 +46,7 @@ namespace RoundedTB
             public bool FillOnTaskSwitch {  get; set; }
             public bool ShowSegmentsOnHover { get; set; }
             public int AutoHide { get; set; }
+            public bool DockMode { get; set; } // macOS Dock-style preset: centred floating pill around the apps
         }
 
         public class EffectiveRegion

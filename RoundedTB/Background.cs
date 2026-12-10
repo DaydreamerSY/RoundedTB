@@ -105,7 +105,8 @@ namespace RoundedTB
 
                         for (int current = 0; current < taskbars.Count; current++)
                         {
-                            if (taskbars[current].TaskbarHwnd == IntPtr.Zero || taskbars[current].AppListHwnd == IntPtr.Zero)
+                            // On Windows 11 22H2+ secondary taskbars may have no Win32 app list at all; UIA provides the rects instead
+                            if (taskbars[current].TaskbarHwnd == IntPtr.Zero || (taskbars[current].AppListHwnd == IntPtr.Zero && !taskbars[current].UsesModernLayout))
                             {
                                 taskbars = Taskbar.GenerateTaskbarInfo();
                                 Debug.WriteLine("Regenerating taskbar info due to a missing handle");
@@ -132,6 +133,10 @@ namespace RoundedTB
                                 LocalPInvoke.RECT currentTrayRect = taskbars[current].TrayRect;
                                 LocalPInvoke.RECT currentWidgetsRect = taskbars[current].TaskbarRect;
                                 currentWidgetsRect.Right = Convert.ToInt32(currentWidgetsRect.Right - (currentWidgetsRect.Right - currentWidgetsRect.Left) + (168 * taskbars[current].ScaleFactor));
+                                if (taskbars[current].UsesModernLayout)
+                                {
+                                    currentWidgetsRect = taskbars[current].WidgetsRect;
+                                }
                                 
                                 if (currentTrayRect.Left != 0)
                                 {
@@ -249,7 +254,8 @@ namespace RoundedTB
 
 
                             // If the taskbar's overall rect has changed, update it. If it's simple, just update. If it's dynamic, check it's a valid change, then update it.
-                            if (Taskbar.TaskbarRefreshRequired(taskbars[current], newTaskbar, settings.IsDynamic) || taskbars[current].Ignored || redrawOverride)
+                            // Newer explorer builds occasionally drop the window region (e.g. after a theme/DPI change), so re-apply it when it's gone
+                            if (Taskbar.TaskbarRefreshRequired(taskbars[current], newTaskbar, settings.IsDynamic) || taskbars[current].Ignored || redrawOverride || Taskbar.RegionMissing(taskbars[current].TaskbarHwnd))
                             {
                                 Debug.WriteLine($"Refresh required on taskbar {current}");
                                 taskbars[current].Ignored = false;
@@ -261,6 +267,8 @@ namespace RoundedTB
                                     taskbars[current].TaskbarRect = newTaskbar.TaskbarRect;
                                     taskbars[current].AppListRect = newTaskbar.AppListRect;
                                     taskbars[current].TrayRect = newTaskbar.TrayRect;
+                                    taskbars[current].WidgetsRect = newTaskbar.WidgetsRect;
+                                    taskbars[current].UsesModernLayout = newTaskbar.UsesModernLayout;
                                     Taskbar.UpdateSimpleTaskbar(taskbars[current], settings);
                                     mw.interaction.AddLog($"Updated taskbar {current} simply");
                                 }
@@ -272,6 +280,8 @@ namespace RoundedTB
                                         taskbars[current].TaskbarRect = newTaskbar.TaskbarRect;
                                         taskbars[current].AppListRect = newTaskbar.AppListRect;
                                         taskbars[current].TrayRect = newTaskbar.TrayRect;
+                                        taskbars[current].WidgetsRect = newTaskbar.WidgetsRect;
+                                        taskbars[current].UsesModernLayout = newTaskbar.UsesModernLayout;
                                         Taskbar.UpdateDynamicTaskbar(taskbars[current], settings);
                                         mw.interaction.AddLog($"Updated taskbar {current} dynamically");
                                     }

@@ -1,5 +1,4 @@
-﻿using IWshRuntimeLibrary;
-using Newtonsoft.Json;
+﻿using Newtonsoft.Json;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -141,15 +140,19 @@ namespace RoundedTB
             {
                 interaction.AddLog($"RoundedTB started in UWP mode!");
             }
-            activeSettings = interaction.ReadJSON();
-
-            if (isWindows11)
+            try
             {
-                activeSettings.IsWindows11 = true;
+                activeSettings = interaction.ReadJSON();
             }
-            else
+            catch (Exception ex)
             {
-                activeSettings.IsWindows11 = false;
+                interaction.AddLog($"Couldn't read settings, using defaults: {ex.Message}");
+                activeSettings = null;
+            }
+
+            if (activeSettings != null)
+            {
+                activeSettings.IsWindows11 = isWindows11;
             }
             // Default settings
             if (activeSettings == null)
@@ -198,6 +201,15 @@ namespace RoundedTB
                     };
                 }
             }
+
+            // Settings written by older releases (R3.x) don't have per-segment layouts; fill in the gaps instead of crashing
+            Types.SegmentSettings DefaultSegment() => isWindows11
+                ? new Types.SegmentSettings { CornerRadius = 7, MarginLeft = 3, MarginTop = 3, MarginRight = 3, MarginBottom = 3 }
+                : new Types.SegmentSettings { CornerRadius = 16, MarginLeft = 2, MarginTop = 2, MarginRight = 2, MarginBottom = 2 };
+            activeSettings.SimpleTaskbarLayout ??= DefaultSegment();
+            activeSettings.DynamicAppListLayout ??= DefaultSegment();
+            activeSettings.DynamicTrayLayout ??= DefaultSegment();
+            activeSettings.DynamicWidgetsLayout ??= DefaultSegment();
 
             if (version != activeSettings.Version && version != -1)
             {
@@ -286,6 +298,8 @@ namespace RoundedTB
             showSegmentsOnHoverCheckBox.IsChecked = activeSettings.ShowSegmentsOnHover;
             compositionFixCheckBox.IsChecked = activeSettings.CompositionCompat;
             autoHideComboBox.SelectedIndex = activeSettings.AutoHide;
+            dockModeCheckBox.IsChecked = activeSettings.DockMode && isWindows11;
+            dockModeCheckBox.IsEnabled = isWindows11;
             taskbarDetails = Taskbar.GenerateTaskbarInfo();
 
             ApplyButton_Click(null, null);
@@ -462,6 +476,12 @@ namespace RoundedTB
 
             activeSettings.AutoHide = autoHideComboBox.SelectedIndex;
             activeSettings.IsDynamic = (bool)dynamicCheckBox.IsChecked;
+            activeSettings.DockMode = isWindows11 && dockModeCheckBox.IsChecked == true;
+            if (activeSettings.DockMode)
+            {
+                // A dock lives in the middle of the screen
+                Taskbar.SetCentred(true);
+            }
             activeSettings.IsCentred = Taskbar.CheckIfCentred();
             activeSettings.ShowTray = (bool)showTrayCheckBox.IsChecked;
             activeSettings.ShowWidgets = (bool)showWidgetsCheckBox.IsChecked;
@@ -633,11 +653,14 @@ namespace RoundedTB
                 {
                     Directory.CreateDirectory(shortcutFolder);
                 }
-                WshShell shellClass = new WshShell();
+                // Late-bound WScript.Shell so the project builds with the plain .NET SDK (no tlbimp/COMReference needed)
+                Type shellType = Type.GetTypeFromProgID("WScript.Shell");
+                dynamic shellClass = Activator.CreateInstance(shellType);
                 string rtbStartupLink = Path.Combine(shortcutFolder, "RoundedTB.lnk");
-                IWshShortcut shortcut = (IWshShortcut)shellClass.CreateShortcut(rtbStartupLink);
-                shortcut.TargetPath = Environment.GetCommandLineArgs()[0];
-                shortcut.IconLocation = Environment.GetCommandLineArgs()[0];
+                dynamic shortcut = shellClass.CreateShortcut(rtbStartupLink);
+                string exePath = Environment.ProcessPath ?? Environment.GetCommandLineArgs()[0];
+                shortcut.TargetPath = exePath;
+                shortcut.IconLocation = exePath;
                 shortcut.Arguments = "";
                 shortcut.Description = "Start RoundedTB";
                 shortcut.Save();
@@ -811,11 +834,45 @@ namespace RoundedTB
             showSegmentsOnHoverCheckBox.IsChecked = false;
             showTrayCheckBox.IsEnabled = false;
             showTrayCheckBox.IsChecked = false;
+            dockModeCheckBox.IsChecked = false; // Dock mode is built on top of dynamic mode
             
             if (!isWindows11)
             {
                 splitHelpButton.Visibility = Visibility.Hidden;
             }
+        }
+
+        private void dockModeCheckBox_Click(object sender, RoutedEventArgs e)
+        {
+            // Only fires on user clicks (not when settings are loaded), so saved tweaks aren't overwritten on launch
+            if (dockModeCheckBox.IsChecked == true)
+            {
+                ApplyDockPreset();
+            }
+        }
+
+        /// <summary>
+        /// Loads the macOS Dock-style preset into the UI: dynamic + centred, a floating rounded pill hugging the
+        /// app icons, the tray as its own pill and the taskbar staying a dock when windows are maximised.
+        /// The values can still be tweaked per segment afterwards; nothing is applied until Apply is pressed.
+        /// </summary>
+        public void ApplyDockPreset()
+        {
+            activeSettings.DynamicAppListLayout = new Types.SegmentSettings { CornerRadius = 22, MarginTop = 3, MarginBottom = 5, MarginLeft = 0, MarginRight = 0 };
+            activeSettings.DynamicTrayLayout = new Types.SegmentSettings { CornerRadius = 22, MarginTop = 3, MarginBottom = 5, MarginLeft = 0, MarginRight = 8 };
+            activeSettings.DynamicWidgetsLayout = new Types.SegmentSettings { CornerRadius = 22, MarginTop = 3, MarginBottom = 5, MarginLeft = 8, MarginRight = 0 };
+
+            dynamicCheckBox.IsChecked = true;
+            showSegmentsOnHoverCheckBox.IsChecked = false;
+            showTrayCheckBox.IsEnabled = true;
+            showTrayCheckBox.IsChecked = true;
+            showWidgetsCheckBox.IsEnabled = true;
+            showWidgetsCheckBox.IsChecked = false;
+            fillMaximisedCheckBox.IsChecked = false;
+            activeSettings.IsDynamic = true;
+
+            // Select the app list segment so the margin boxes show the new values
+            taskbarRectStandIn_Click(null, null);
         }
 
         private void cornerRadiusSlider_DragCompleted(object sender, System.Windows.Controls.Primitives.DragCompletedEventArgs e)

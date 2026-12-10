@@ -3,6 +3,32 @@
 # RoundedTB
 #### Add margins, rounded corners and segments to your taskbars!
 
+> **About this fork** — the upstream project was archived in 2023 and its dynamic mode stopped working on
+> Windows 11 22H2 and later. This fork brings it up to date with current Windows 11 (tested on 25H2, build 26200)
+> and adds a **macOS Dock mode**.
+>
+> **What changed**
+> - **Works on Windows 11 22H2 / 23H2 / 24H2 / 25H2.** The new XAML taskbar no longer moves the old Win32
+>   `MSTaskSwWClass` window with the app buttons (its rect goes stale), so dynamic mode cut off icons or did nothing.
+>   RoundedTB now reads the real positions of the Start button, app buttons, widgets and tray through UI Automation
+>   (`ModernTaskbar.cs`), on the main taskbar and on secondary monitors.
+> - **macOS Dock mode.** Tick *macOS Dock mode* in the settings window, then press *Apply*. The taskbar gets centred
+>   and trimmed into a floating, rounded "dock" that hugs your apps and grows or shrinks as apps open and close. The
+>   clock and tray become a separate pill. The taskbar stays a dock when a window is maximised. Combine it with
+>   *Auto-hide: Always hide* to make the dock fade in when the mouse reaches the bottom edge. Every value can still be
+>   tweaked per segment afterwards.
+> - If explorer drops the taskbar region (theme or DPI changes), RoundedTB now applies it again.
+> - Fixes: crash when loading settings from older releases (R3.x), and secondary taskbars reading the main taskbar's
+>   tray position.
+> - Builds on **.NET 8** with the plain .NET SDK (`dotnet build`), with no Visual Studio, COM interop or MSBuild-only
+>   steps.
+>
+> **Build:** `dotnet publish RoundedTB/RoundedTB.csproj -c Release -r win-x64 --self-contained false -o out`
+> (requires the .NET 8 SDK or newer; running it needs the .NET 8 Desktop Runtime).
+>
+> **Limits:** Windows only lets RoundedTB clip the taskbar, not redraw it. Dock-style icon magnification, moving the
+> clock to the top of the screen, and anti-aliased corners are not possible this way.
+
 ![image](https://user-images.githubusercontent.com/31840547/134795141-76349eaf-12da-40f8-b2a0-d7b7c268d152.png)
 
 

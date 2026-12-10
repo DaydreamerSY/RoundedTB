@@ -1,39 +1,28 @@
-name: release
+name: ci
 
 on:
   push:
+  pull_request:
 
 jobs:
   build:
     name: build-windows
-    runs-on: windows-2022
+    runs-on: windows-latest
 
     steps:
     - name: Checkout
-      uses: actions/checkout@v3
-      with:
-          submodules: recursive
-          
-    - name: Set up MSBuild
-      uses: microsoft/setup-msbuild@v1
-      
-    - name: NuGet Restore
-      run: |
-        cd ${{ github.workspace }}
-        nuget restore RoundedTB.sln
-      
-    - name: Build
-      run: |
-        cd ${{ github.workspace }}
-        msbuild "-property:Configuration=Release" -t:RoundedTB
+      uses: actions/checkout@v4
 
-    - name: Add commit hash to output folder
-      run: |
-        Rename-Item -Path ".\RoundedTB\bin\Release" -NewName "RoundedTB-$(git rev-parse --short ${{ github.sha }})"
-        
-    - name: Upload artifacts
-      uses: actions/upload-artifact@v3
+    - name: Set up .NET
+      uses: actions/setup-dotnet@v4
       with:
-        name: rtb-artifacts
-        path: |
-          .\RoundedTB\bin\RoundedTB-*\
+        dotnet-version: '8.0.x'
+
+    - name: Build
+      run: dotnet publish RoundedTB/RoundedTB.csproj -c Release -r win-x64 --self-contained false -o out
+
+    - name: Upload artifacts
+      uses: actions/upload-artifact@v4
+      with:
+        name: RoundedTB-${{ github.sha }}
+        path: out/

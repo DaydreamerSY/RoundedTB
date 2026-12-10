@@ -79,6 +79,8 @@
 
             <Grid x:Name="tbDiagramGrid" Margin="10,0,0,0" Height="247" VerticalAlignment="Top" HorizontalAlignment="Left" Width="486">
                 <Rectangle Stroke="#30242424" Fill="#20808080" RadiusX="5" RadiusY="5"/>
+                <CheckBox x:Name="dockModeCheckBox" Content="macOS Dock mode" Margin="12,10,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" Click="dockModeCheckBox_Click"
+                          ToolTip="Centres the taskbar and trims it into a floating, rounded dock around your apps (tray kept as a separate pill). Windows 11 only."/>
                 <wpfui:Button x:Name="taskbarRectStandIn" Margin="126,0,126,5" VerticalAlignment="Bottom" Click="taskbarRectStandIn_Click" Appearance="Primary" Height="32"/>
                 <wpfui:Button x:Name="trayRectStandIn" Margin="415,0,5,5" Click="trayRectStandIn_Click" VerticalAlignment="Bottom" Height="32" Appearance="Secondary"/>
                 <wpfui:Button x:Name="widgetsRectStandIn" Margin="5,0,415,5" Click="widgetsRectStandIn_Click" VerticalAlignment="Bottom" Height="32" Appearance="Secondary"/>

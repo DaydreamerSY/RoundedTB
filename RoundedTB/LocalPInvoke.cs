@@ -44,6 +44,22 @@ namespace RoundedTB
         [DllImport("gdi32.dll")]
         public static extern IntPtr CreateRectRgn(int x1, int y1, int x2, int y2);
 
+        [DllImport("gdi32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool DeleteObject(IntPtr hObject);
+
+        // Returns ERROR (0) when the window has no region applied
+        [DllImport("user32.dll")]
+        public static extern int GetWindowRgnBox(IntPtr hWnd, out RECT lprc);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint Msg, UIntPtr wParam, string lParam, uint fuFlags, uint uTimeout, out UIntPtr lpdwResult);
+
+        public static readonly IntPtr HWND_BROADCAST = new IntPtr(0xffff);
+        public const uint WM_SETTINGCHANGE = 0x001A;
+        public const uint SMTO_ABORTIFHUNG = 0x0002;
+        public const int RGN_OR = 2;
+
         [DllImport("user32.dll")]
         public static extern IntPtr FindWindowExA(IntPtr hWndParent, IntPtr hWndChildAfter, string lpszClass, string lpszWindow);
 

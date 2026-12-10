@@ -96,7 +96,13 @@ namespace RoundedTB
                 trayRectChanged = false;
             }
 
-            if (isDynamic && (taskbarRectChanged || appListRectChanged || trayRectChanged))
+            bool widgetsRectChanged =
+                currentTB.WidgetsRect.Left != newTB.WidgetsRect.Left ||
+                currentTB.WidgetsRect.Right != newTB.WidgetsRect.Right ||
+                currentTB.WidgetsRect.Top != newTB.WidgetsRect.Top ||
+                currentTB.WidgetsRect.Bottom != newTB.WidgetsRect.Bottom;
+
+            if (isDynamic && (taskbarRectChanged || appListRectChanged || trayRectChanged || widgetsRectChanged))
             {
                 return true;
             }
@@ -122,7 +128,7 @@ namespace RoundedTB
             LocalPInvoke.GetWindowRect(trayHwnd, out LocalPInvoke.RECT trayRectCheck);
             LocalPInvoke.GetWindowRect(appListHwnd, out LocalPInvoke.RECT appListRectCheck);
 
-            return new Types.Taskbar()
+            Types.Taskbar quick = new Types.Taskbar()
             {
                 TaskbarHwnd = taskbarHwnd,
                 TrayHwnd = trayHwnd,
@@ -131,6 +137,145 @@ namespace RoundedTB
                 TrayRect = trayRectCheck,
                 AppListRect = appListRectCheck
             };
+            ApplyModernLayout(quick);
+            return quick;
+        }
+
+        /// <summary>
+        /// On Windows 11 22H2+ the Win32 child windows no longer describe where the app buttons are,
+        /// so replace the app list / tray / widgets rects with the ones exposed by UI Automation.
+        /// </summary>
+        /// <returns>
+        /// a bool indicating if the modern layout was applied.
+        /// </returns>
+        public static bool ApplyModernLayout(Types.Taskbar taskbar)
+        {
+            if (!ModernTaskbar.TryGetLayout(taskbar.TaskbarHwnd, out ModernTaskbar.Layout layout))
+            {
+                taskbar.UsesModernLayout = false;
+                return false;
+            }
+
+            taskbar.UsesModernLayout = true;
+            taskbar.AppListRect = layout.AppList;
+            taskbar.WidgetsRect = layout.Widgets;
+            if (!ModernTaskbar.IsEmpty(layout.Tray))
+            {
+                taskbar.TrayRect = layout.Tray;
+            }
+            else if (taskbar.TaskbarHwnd != LocalPInvoke.FindWindowExA(IntPtr.Zero, IntPtr.Zero, "Shell_TrayWnd", null))
+            {
+                // Secondary taskbars without a clock have no tray at all
+                taskbar.TrayRect = default;
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// Checks whether the taskbar has lost the region RoundedTB applied (explorer can reset it on newer builds).
+        /// </summary>
+        public static bool RegionMissing(IntPtr taskbarHwnd)
+        {
+            return LocalPInvoke.GetWindowRgnBox(taskbarHwnd, out _) == 0;
+        }
+
+        /// <summary>
+        /// Centres (or left-aligns) the Windows 11 taskbar icons, the same as Settings > Personalisation > Taskbar behaviours.
+        /// </summary>
+        public static void SetCentred(bool centred)
+        {
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.OpenSubKey("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", true))
+                {
+                    if (key == null)
+                    {
+                        return;
+                    }
+                    object current = key.GetValue("TaskbarAl");
+                    int wanted = centred ? 1 : 0;
+                    if (current is int value && value == wanted)
+                    {
+                        return;
+                    }
+                    key.SetValue("TaskbarAl", wanted, RegistryValueKind.DWord);
+                }
+                LocalPInvoke.SendMessageTimeout(LocalPInvoke.HWND_BROADCAST, LocalPInvoke.WM_SETTINGCHANGE, UIntPtr.Zero, "TraySettings", LocalPInvoke.SMTO_ABORTIFHUNG, 1000, out _);
+            }
+            catch (Exception) { }
+        }
+
+        /// <summary>
+        /// Builds a rounded region around one segment (app list, tray, widgets) of a Windows 11 22H2+ taskbar.
+        /// The segment is first grown by a little padding (the UIA rects hug the buttons exactly), clamped to the
+        /// taskbar, and then inset by the user's margins - so margins keep meaning "distance from the edge".
+        /// </summary>
+        private static IntPtr CreateModernSegmentRegion(LocalPInvoke.RECT segment, Types.SegmentSettings layout, Types.Taskbar taskbar)
+        {
+            double scale = taskbar.ScaleFactor;
+            int width = taskbar.TaskbarRect.Right - taskbar.TaskbarRect.Left;
+            int height = taskbar.TaskbarRect.Bottom - taskbar.TaskbarRect.Top;
+            int padding = Convert.ToInt32(ModernSegmentPadding * scale);
+
+            int left = Math.Max(0, segment.Left - taskbar.TaskbarRect.Left - padding);
+            int right = Math.Min(width, segment.Right - taskbar.TaskbarRect.Left + padding);
+
+            left += Convert.ToInt32(layout.MarginLeft * scale);
+            right -= Convert.ToInt32(layout.MarginRight * scale);
+            int top = Convert.ToInt32(layout.MarginTop * scale);
+            int bottom = height - Convert.ToInt32(layout.MarginBottom * scale);
+            int radius = Convert.ToInt32(layout.CornerRadius * scale);
+
+            if (right <= left || bottom <= top)
+            {
+                return IntPtr.Zero;
+            }
+            return LocalPInvoke.CreateRoundRectRgn(left, top, right + 1, bottom + 1, radius, radius);
+        }
+
+        /// <summary>
+        /// Logical pixels added around each segment before the margins are applied (Windows 11 22H2+ only).
+        /// </summary>
+        public const int ModernSegmentPadding = 8;
+
+        /// <summary>
+        /// Dynamic mode for Windows 11 22H2+: one rounded region per segment, built from the real button bounds.
+        /// </summary>
+        private static bool UpdateModernDynamicTaskbar(Types.Taskbar taskbar, Types.Settings settings)
+        {
+            IntPtr mainRegion = CreateModernSegmentRegion(taskbar.AppListRect, settings.DynamicAppListLayout, taskbar);
+            if (mainRegion == IntPtr.Zero)
+            {
+                return false;
+            }
+
+            void Merge(IntPtr extra)
+            {
+                if (extra == IntPtr.Zero)
+                {
+                    return;
+                }
+                LocalPInvoke.CombineRgn(mainRegion, mainRegion, extra, LocalPInvoke.RGN_OR);
+                LocalPInvoke.DeleteObject(extra);
+            }
+
+            if (settings.ShowTray && !ModernTaskbar.IsEmpty(taskbar.TrayRect))
+            {
+                Merge(CreateModernSegmentRegion(taskbar.TrayRect, settings.DynamicTrayLayout, taskbar));
+            }
+
+            if (settings.ShowWidgets && !ModernTaskbar.IsEmpty(taskbar.WidgetsRect))
+            {
+                Merge(CreateModernSegmentRegion(taskbar.WidgetsRect, settings.DynamicWidgetsLayout, taskbar));
+            }
+
+            // The window takes ownership of the region, so it must not be deleted here
+            LocalPInvoke.SetWindowRgn(taskbar.TaskbarHwnd, mainRegion, true);
+            if (settings.CompositionCompat)
+            {
+                Interaction.UpdateTranslucentTB(taskbar.TaskbarHwnd);
+            }
+            return true;
         }
 
         /// <summary>
@@ -199,6 +344,18 @@ namespace RoundedTB
         /// </returns>
         public static bool UpdateDynamicTaskbar(Types.Taskbar taskbar, Types.Settings settings)
         {
+            if (taskbar.UsesModernLayout)
+            {
+                try
+                {
+                    return UpdateModernDynamicTaskbar(taskbar, settings);
+                }
+                catch (Exception)
+                {
+                    return false;
+                }
+            }
+
             try
             {
                 IntPtr mainRegion;
@@ -429,6 +586,7 @@ namespace RoundedTB
         public static List<Types.Taskbar> GenerateTaskbarInfo()
         {
             List<Types.Taskbar> retVal = new List<Types.Taskbar>();
+            ModernTaskbar.Invalidate(); // Handles may have changed (e.g. explorer restarted), drop cached UIA elements
 
             IntPtr hwndMain = LocalPInvoke.FindWindowExA(IntPtr.Zero, IntPtr.Zero, "Shell_TrayWnd", null); // Find main taskbar
             LocalPInvoke.GetWindowRect(hwndMain, out LocalPInvoke.RECT rectMain); // Get the RECT of the main taskbar
@@ -451,6 +609,7 @@ namespace RoundedTB
                 TaskbarRes = $"{rectMain.Right - rectMain.Left} x {rectMain.Bottom - rectMain.Top}",
                 Ignored = false
             });
+            ApplyModernLayout(retVal[0]);
             int style = LocalPInvoke.GetWindowLong(hwndMain, LocalPInvoke.GWL_EXSTYLE).ToInt32();
             if ((style & LocalPInvoke.WS_EX_LAYERED) != LocalPInvoke.WS_EX_LAYERED)
             {
@@ -487,7 +646,7 @@ namespace RoundedTB
                     {
                         hwndSecTray = LocalPInvoke.FindWindowExA(hwndCurrent, IntPtr.Zero, "TrayNotifyWnd", null); // Get handle to this secondary taskbar's tray
                     }
-                    LocalPInvoke.GetWindowRect(hwndTray, out LocalPInvoke.RECT rectSecTray); // Get the RECT for this secondary taskbar's tray
+                    LocalPInvoke.GetWindowRect(hwndSecTray, out LocalPInvoke.RECT rectSecTray); // Get the RECT for this secondary taskbar's tray (previously read the main taskbar's tray by mistake)
                     IntPtr hwndSecAppList = LocalPInvoke.FindWindowExA(LocalPInvoke.FindWindowExA(hwndCurrent, IntPtr.Zero, "WorkerW", null), IntPtr.Zero, "MSTaskListWClass", null); // Get the handle to the main taskbar's app list
                     LocalPInvoke.GetWindowRect(hwndSecAppList, out LocalPInvoke.RECT rectSecAppList);// Get the RECT for this secondary taskbar's app list
                     retVal.Add(new Types.Taskbar
@@ -503,6 +662,7 @@ namespace RoundedTB
                         TaskbarRes = $"{rectCurrent.Right - rectCurrent.Left} x {rectCurrent.Bottom - rectCurrent.Top}",
                         Ignored = false
                     });
+                    ApplyModernLayout(retVal[retVal.Count - 1]);
                     style = LocalPInvoke.GetWindowLong(hwndCurrent, LocalPInvoke.GWL_EXSTYLE).ToInt32();
                     if ((style & LocalPInvoke.WS_EX_LAYERED) != LocalPInvoke.WS_EX_LAYERED)
                     {
