@@ -17,6 +17,8 @@ namespace RoundedTB
             public LocalPInvoke.RECT TrayRect { get; set; }  // Bounding box for the tray (dynamic)
             public LocalPInvoke.RECT AppListRect { get; set; } // Bounding box for the list of pinned & open apps (dynamic)
             public LocalPInvoke.RECT WidgetsRect { get; set; } // Bounding box for the widgets button (Windows 11 22H2+, empty when not present)
+            public bool TrayHovered { get; set; } // The mouse is over this taskbar's tray (used by "show segments on hover")
+            public bool WidgetsHovered { get; set; } // The mouse is over this taskbar's widgets button (used by "show segments on hover")
             public bool UsesModernLayout { get; set; } // True when the rects above came from UI Automation (Windows 11 22H2+)
             public IntPtr RecoveryHrgn { get; set; } // Pointer to the recovery region for any given taskbar. Defaults to IntPtr.Zero
             public double ScaleFactor { get; set; } // The scale factor of the monitor the taskbar is on

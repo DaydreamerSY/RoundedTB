@@ -661,7 +661,7 @@ namespace RoundedTB
                 string exePath = Environment.ProcessPath ?? Environment.GetCommandLineArgs()[0];
                 shortcut.TargetPath = exePath;
                 shortcut.IconLocation = exePath;
-                shortcut.Arguments = "";
+                shortcut.Arguments = "--startup";
                 shortcut.Description = "Start RoundedTB";
                 shortcut.Save();
             }
@@ -863,10 +863,10 @@ namespace RoundedTB
             activeSettings.DynamicWidgetsLayout = new Types.SegmentSettings { CornerRadius = 22, MarginTop = 3, MarginBottom = 5, MarginLeft = 8, MarginRight = 0 };
 
             dynamicCheckBox.IsChecked = true;
-            showSegmentsOnHoverCheckBox.IsChecked = false;
-            showTrayCheckBox.IsEnabled = true;
-            showTrayCheckBox.IsChecked = true;
-            showWidgetsCheckBox.IsEnabled = true;
+            // One pill in the middle: Windows won't let the tray be moved next to the apps, so it is hidden and
+            // slides back in while the mouse is over its corner (Win+F2 pins it).
+            showSegmentsOnHoverCheckBox.IsChecked = true;
+            showTrayCheckBox.IsChecked = false;
             showWidgetsCheckBox.IsChecked = false;
             fillMaximisedCheckBox.IsChecked = false;
             activeSettings.IsDynamic = true;
@@ -919,6 +919,21 @@ namespace RoundedTB
             Debug.WriteLine(System.Windows.Forms.Keys.J.GetHashCode());
             Visibility = Visibility.Hidden;
             Opacity = 1;
+
+            // The tray icon is hidden in the overflow by default on Windows 11, so when the user starts RoundedTB
+            // themselves, show the settings. Runs from the startup shortcut (--startup) stay in the background.
+            bool launchedAtStartup = Array.Exists(Environment.GetCommandLineArgs(), a => a.Equals("--startup", StringComparison.OrdinalIgnoreCase));
+            if (!launchedAtStartup && !IsRunningAsUWP())
+            {
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (!shouldReallyDieNoReally && Visibility != Visibility.Visible)
+                    {
+                        ShowMenuItem_Click(null, null);
+                        Activate();
+                    }
+                }), DispatcherPriority.ApplicationIdle);
+            }
         }
 
         private void splitHelpButton_Click(object sender, RoutedEventArgs e)

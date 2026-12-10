@@ -127,44 +127,27 @@ namespace RoundedTB
                                 continue;
                             }
 
-                            // Showhide tray on hover
+                            // Show/hide the tray and widgets segments on hover. The state is kept per taskbar (with several
+                            // monitors a shared flag flip-flopped every pass) and the region is only rebuilt when it changes.
                             if (settings.ShowSegmentsOnHover)
                             {
                                 LocalPInvoke.RECT currentTrayRect = taskbars[current].TrayRect;
                                 LocalPInvoke.RECT currentWidgetsRect = taskbars[current].TaskbarRect;
-                                currentWidgetsRect.Right = Convert.ToInt32(currentWidgetsRect.Right - (currentWidgetsRect.Right - currentWidgetsRect.Left) + (168 * taskbars[current].ScaleFactor));
+                                currentWidgetsRect.Right = Convert.ToInt32(currentWidgetsRect.Left + (168 * taskbars[current].ScaleFactor));
                                 if (taskbars[current].UsesModernLayout)
                                 {
                                     currentWidgetsRect = taskbars[current].WidgetsRect;
                                 }
-                                
-                                if (currentTrayRect.Left != 0)
+
+                                LocalPInvoke.GetCursorPos(out LocalPInvoke.POINT msPt);
+                                bool isHoveringOverTray = !ModernTaskbar.IsEmpty(currentTrayRect) && LocalPInvoke.PtInRect(ref currentTrayRect, msPt);
+                                bool isHoveringOverWidgets = !ModernTaskbar.IsEmpty(currentWidgetsRect) && LocalPInvoke.PtInRect(ref currentWidgetsRect, msPt);
+
+                                if (isHoveringOverTray != taskbars[current].TrayHovered || isHoveringOverWidgets != taskbars[current].WidgetsHovered)
                                 {
-                                    LocalPInvoke.GetCursorPos(out LocalPInvoke.POINT msPt);
-                                    bool isHoveringOverTray = LocalPInvoke.PtInRect(ref currentTrayRect, msPt);
-                                    bool isHoveringOverWidgets = LocalPInvoke.PtInRect(ref currentWidgetsRect, msPt);
-                                    if (isHoveringOverTray && !settings.ShowTray)
-                                    {
-                                        settings.ShowTray = true;
-                                        taskbars[current].Ignored = true;
-                                    }
-                                    else if (!isHoveringOverTray)
-                                    {
-                                        taskbars[current].Ignored = true;
-                                        settings.ShowTray = false;
-                                    }
-
-                                    if (isHoveringOverWidgets && !settings.ShowWidgets)
-                                    {
-                                        settings.ShowWidgets = true;
-                                        taskbars[current].Ignored = true;
-                                    }
-                                    else if (!isHoveringOverWidgets)
-                                    {
-                                        taskbars[current].Ignored = true;
-                                        settings.ShowWidgets = false;
-                                    }
-
+                                    taskbars[current].TrayHovered = isHoveringOverTray;
+                                    taskbars[current].WidgetsHovered = isHoveringOverWidgets;
+                                    taskbars[current].Ignored = true;
                                 }
                             }
 

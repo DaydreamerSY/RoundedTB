@@ -117,10 +117,18 @@ namespace RoundedTB
             return result;
         }
 
+        private static readonly object logLock = new object();
+
         public void AddLog(string message)
         {
-            //m = $"[{DateTime.Now}] {message}\n";
-            //File.AppendAllText(mw.logPath, m);
+            try
+            {
+                lock (logLock)
+                {
+                    File.AppendAllText(mw.logPath, $"[{DateTime.Now}] {message}\n");
+                }
+            }
+            catch (Exception) { }
         }
 
         public static bool IsTranslucentTBRunning()

@@ -234,6 +234,22 @@ namespace RoundedTB
         }
 
         /// <summary>
+        /// Whether the tray segment should currently be visible on this taskbar.
+        /// </summary>
+        public static bool TrayVisible(Types.Taskbar taskbar, Types.Settings settings)
+        {
+            return settings.ShowTray || (settings.ShowSegmentsOnHover && taskbar.TrayHovered); // Win+F2 can still pin it
+        }
+
+        /// <summary>
+        /// Whether the widgets segment should currently be visible on this taskbar.
+        /// </summary>
+        public static bool WidgetsVisible(Types.Taskbar taskbar, Types.Settings settings)
+        {
+            return settings.ShowWidgets || (settings.ShowSegmentsOnHover && taskbar.WidgetsHovered);
+        }
+
+        /// <summary>
         /// Logical pixels added around each segment before the margins are applied (Windows 11 22H2+ only).
         /// </summary>
         public const int ModernSegmentPadding = 8;
@@ -259,12 +275,12 @@ namespace RoundedTB
                 LocalPInvoke.DeleteObject(extra);
             }
 
-            if (settings.ShowTray && !ModernTaskbar.IsEmpty(taskbar.TrayRect))
+            if (TrayVisible(taskbar, settings) && !ModernTaskbar.IsEmpty(taskbar.TrayRect))
             {
                 Merge(CreateModernSegmentRegion(taskbar.TrayRect, settings.DynamicTrayLayout, taskbar));
             }
 
-            if (settings.ShowWidgets && !ModernTaskbar.IsEmpty(taskbar.WidgetsRect))
+            if (WidgetsVisible(taskbar, settings) && !ModernTaskbar.IsEmpty(taskbar.WidgetsRect))
             {
                 Merge(CreateModernSegmentRegion(taskbar.WidgetsRect, settings.DynamicWidgetsLayout, taskbar));
             }
@@ -437,7 +453,7 @@ namespace RoundedTB
                 }
 
                 // If the user has it enabled and the tray handle isn't null, create a region for the system tray and merge it with the taskbar region
-                if (settings.ShowTray && taskbar.TrayHwnd != IntPtr.Zero)
+                if (TrayVisible(taskbar, settings) && taskbar.TrayHwnd != IntPtr.Zero)
                 {
                     IntPtr trayRegion = LocalPInvoke.CreateRoundRectRgn(
                         (taskbar.TrayRect.Left - taskbar.TaskbarRect.Left) - trayEffectiveRegion.Left,
@@ -452,7 +468,7 @@ namespace RoundedTB
                     mainRegion = workingRegion;
                 }
 
-                if (settings.ShowWidgets)
+                if (WidgetsVisible(taskbar, settings))
                 {
                     IntPtr widgetsRegion = LocalPInvoke.CreateRoundRectRgn(
                         widgetsEffectiveRegion.Left,
