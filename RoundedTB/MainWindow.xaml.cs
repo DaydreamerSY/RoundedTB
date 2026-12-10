@@ -300,6 +300,8 @@ namespace RoundedTB
             autoHideComboBox.SelectedIndex = activeSettings.AutoHide;
             dockModeCheckBox.IsChecked = activeSettings.DockMode && isWindows11;
             dockModeCheckBox.IsEnabled = isWindows11;
+            controlCenterCheckBox.IsChecked = activeSettings.ShowControlCenter && ModernTaskbar.IsSupported;
+            controlCenterCheckBox.IsEnabled = ModernTaskbar.IsSupported;
             taskbarDetails = Taskbar.GenerateTaskbarInfo();
 
             ApplyButton_Click(null, null);
@@ -477,6 +479,11 @@ namespace RoundedTB
             activeSettings.AutoHide = autoHideComboBox.SelectedIndex;
             activeSettings.IsDynamic = (bool)dynamicCheckBox.IsChecked;
             activeSettings.DockMode = isWindows11 && dockModeCheckBox.IsChecked == true;
+            activeSettings.ShowControlCenter = ModernTaskbar.IsSupported && controlCenterCheckBox.IsChecked == true;
+            if (!activeSettings.ShowControlCenter)
+            {
+                ControlCenter.ControlCenterManager.HideAll();
+            }
             if (activeSettings.DockMode)
             {
                 // A dock lives in the middle of the screen
@@ -575,6 +582,7 @@ namespace RoundedTB
                         Taskbar.ResetTaskbar(tbDeets, activeSettings);
                     }
                     CornerSmoothing.HideAll();
+                    ControlCenter.ControlCenterManager.Shutdown();
                     if (activeSettings.AutoHide > 0)
                     {
                         AutoHide(false, taskbarDetails);
@@ -614,9 +622,13 @@ namespace RoundedTB
             }
             else
             {
-                // Close any popups - leave main window for now
+                // Close any popups - leave main window for now. The Control Center lives on while the settings are hidden.
                 for (int windowCount = App.Current.Windows.Count - 1; windowCount >= 0; windowCount--)
                 {
+                    if (App.Current.Windows[windowCount] is ControlCenter.ControlCenterPill || App.Current.Windows[windowCount] is ControlCenter.ControlCenterFlyout)
+                    {
+                        continue;
+                    }
                     App.Current.Windows[windowCount].Close();
                 }
                 Visibility = Visibility.Hidden;
@@ -872,6 +884,7 @@ namespace RoundedTB
             showTrayCheckBox.IsChecked = false;
             showWidgetsCheckBox.IsChecked = false;
             fillMaximisedCheckBox.IsChecked = false;
+            controlCenterCheckBox.IsChecked = ModernTaskbar.IsSupported;
             activeSettings.IsDynamic = true;
 
             // Select the app list segment so the margin boxes show the new values

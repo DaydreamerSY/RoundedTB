@@ -147,6 +147,23 @@ namespace RoundedTB
                                 }
                             }
 
+                            // Our corner overlays and the Control Center are topmost windows: hide them while a fullscreen
+                            // app (game, video, presentation) covers this monitor, and bring them back afterwards
+                            bool fullscreen = Interaction.IsFullscreenAppOnMonitor(taskbars[current].TaskbarHwnd);
+                            if (fullscreen != taskbars[current].FullscreenCovered)
+                            {
+                                taskbars[current].FullscreenCovered = fullscreen;
+                                if (fullscreen)
+                                {
+                                    CornerSmoothing.Hide(taskbars[current].TaskbarHwnd);
+                                    ControlCenter.ControlCenterManager.Hide(taskbars[current].TaskbarHwnd);
+                                }
+                                else
+                                {
+                                    taskbars[current].Ignored = true;
+                                }
+                            }
+
                             if (checkColours && !taskbars[current].TaskbarHidden && CornerSmoothing.ColourChanged(taskbars[current]))
                             {
                                 taskbars[current].Ignored = true;
@@ -246,6 +263,7 @@ namespace RoundedTB
                                     taskbars[current].Ignored = true;
                                     taskbars[current].TaskbarHidden = true;
                                     CornerSmoothing.Hide(taskbars[current].TaskbarHwnd); // Don't leave the smoothed edges floating on their own
+                                    ControlCenter.ControlCenterManager.Hide(taskbars[current].TaskbarHwnd);
                                     Debug.WriteLine("MouseOff TB");
                                 }
                             }

@@ -90,7 +90,7 @@ namespace RoundedTB
 
             ApplyRegionIfChanged(taskbar.TaskbarHwnd, region);
 
-            if (edges.Count == 0 || taskbar.TaskbarHidden)
+            if (edges.Count == 0 || taskbar.TaskbarHidden || taskbar.FullscreenCovered)
             {
                 Hide(taskbar.TaskbarHwnd);
                 return;
@@ -121,6 +121,17 @@ namespace RoundedTB
 
             IntPtr taskbarHwnd = taskbar.TaskbarHwnd;
             overlayThread.Value.BeginInvoke(new Action(() => ShowOverlays(taskbarHwnd, bitmaps)));
+        }
+
+        /// <summary>
+        /// The taskbar colour last sampled for this taskbar, if any.
+        /// </summary>
+        public static uint? GetColour(IntPtr taskbarHwnd)
+        {
+            lock (sync)
+            {
+                return overlays.TryGetValue(taskbarHwnd, out OverlaySet set) && set.Colour != 0 ? set.Colour : (uint?)null;
+            }
         }
 
         /// <summary>

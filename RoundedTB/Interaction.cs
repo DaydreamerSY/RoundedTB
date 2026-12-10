@@ -105,6 +105,53 @@ namespace RoundedTB
 
         }
 
+        /// <summary>
+        /// True when the foreground window covers the whole monitor of the given taskbar (fullscreen game, video,
+        /// presentation...). Maximised windows don't count: they stop at the taskbar.
+        /// </summary>
+        public static bool IsFullscreenAppOnMonitor(IntPtr taskbarHwnd)
+        {
+            IntPtr foreground = GetForegroundWindow();
+            if (foreground == IntPtr.Zero || foreground == taskbarHwnd)
+            {
+                return false;
+            }
+            System.Text.StringBuilder className = new System.Text.StringBuilder(256);
+            LocalPInvoke.GetClassName(foreground, className, 256);
+            string name = className.ToString();
+            if (name == "Progman" || name == "WorkerW" || name == "Shell_TrayWnd" || name == "Shell_SecondaryTrayWnd")
+            {
+                return false; // The desktop
+            }
+
+            IntPtr monitor = LocalPInvoke.MonitorFromWindow(taskbarHwnd, 2);
+            if (LocalPInvoke.MonitorFromWindow(foreground, 2) != monitor)
+            {
+                return false;
+            }
+            MonitorStuff.MONITORINFO info = new MonitorStuff.MONITORINFO();
+            info.cbSize = (uint)Marshal.SizeOf(info);
+            if (!MonitorStuff.GetMonitorInfo(monitor, ref info) || !LocalPInvoke.GetWindowRect(foreground, out LocalPInvoke.RECT rect))
+            {
+                return false;
+            }
+            bool covers = rect.Left <= info.rcMonitor.Left && rect.Top <= info.rcMonitor.Top && rect.Right >= info.rcMonitor.Right && rect.Bottom >= info.rcMonitor.Bottom;
+            if (!covers)
+            {
+                return false;
+            }
+            // With Windows' own taskbar auto-hide, an ordinary maximised window also covers the monitor (its frame hangs
+            // 8px over every edge). Borderless fullscreen windows that are "maximised" match the monitor exactly.
+            bool exact = rect.Left == info.rcMonitor.Left && rect.Top == info.rcMonitor.Top && rect.Right == info.rcMonitor.Right && rect.Bottom == info.rcMonitor.Bottom;
+            return !IsZoomed(foreground) || exact;
+        }
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetForegroundWindow();
+
+        [DllImport("user32.dll")]
+        private static extern bool IsZoomed(IntPtr hwnd);
+
         public static bool SetWorkspace(LocalPInvoke.RECT rect)
         {
             bool result = LocalPInvoke.SystemParametersInfo(LocalPInvoke.SPI_SETWORKAREA, 0, ref rect, LocalPInvoke.SPIF_change);

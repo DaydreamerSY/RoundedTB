@@ -21,6 +21,7 @@ namespace RoundedTB
             public bool WidgetsHovered { get; set; } // The mouse is over this taskbar's widgets button (used by "show segments on hover")
             public LocalPInvoke.RECT PendingTrayRect { get; set; } // A tray rect that hasn't been stable long enough to be applied yet
             public DateTime PendingTraySince { get; set; } // When PendingTrayRect was first seen
+            public bool FullscreenCovered { get; set; } // A fullscreen app covers this taskbar's monitor; keep our topmost extras hidden
             public bool UsesModernLayout { get; set; } // True when the rects above came from UI Automation (Windows 11 22H2+)
             public IntPtr RecoveryHrgn { get; set; } // Pointer to the recovery region for any given taskbar. Defaults to IntPtr.Zero
             public double ScaleFactor { get; set; } // The scale factor of the monitor the taskbar is on
@@ -51,7 +52,8 @@ namespace RoundedTB
             public bool ShowSegmentsOnHover { get; set; }
             public int AutoHide { get; set; }
             public bool DisableCornerSmoothing { get; set; } // Turns off the anti-aliased corner overlays
-            public bool DockMode { get; set; } // macOS Dock-style preset: centred floating pill around the apps
+            public bool DockMode { get; set; }
+            public bool ShowControlCenter { get; set; } // Sound + Bluetooth pill next to the dock (main taskbar, Windows 11 22H2+) // macOS Dock-style preset: centred floating pill around the apps
         }
 
         public class EffectiveRegion

@@ -1,0 +1,164 @@
+<Window x:Class="RoundedTB.ControlCenter.ControlCenterFlyout"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="RoundedTB Control Center"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        ShowInTaskbar="False" Topmost="True" ResizeMode="NoResize"
+        Width="352" SizeToContent="Height" Left="-10000" Top="-10000"
+        Deactivated="Window_Deactivated" KeyDown="Window_KeyDown">
+    <Window.Resources>
+        <Style x:Key="Glyph" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets"/>
+            <Setter Property="FontSize" Value="16"/>
+            <Setter Property="Foreground" Value="{DynamicResource CcForeground}"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <Style x:Key="Text" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Foreground" Value="{DynamicResource CcForeground}"/>
+            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <!-- Flat, full-width row button used for devices -->
+        <Style x:Key="RowButton" TargetType="Button">
+            <Setter Property="Foreground" Value="{DynamicResource CcForeground}"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="Transparent" CornerRadius="4" Padding="8,7">
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource CcHover}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource CcPressed}"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.5"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <!-- Small pill-shaped action button (Connect / Disconnect) -->
+        <Style x:Key="ActionButton" TargetType="Button">
+            <Setter Property="Foreground" Value="{DynamicResource CcForeground}"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{DynamicResource CcHover}" BorderBrush="{DynamicResource CcBorder}" BorderThickness="1" CornerRadius="4" Padding="10,3">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" TextElement.FontSize="12"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource CcPressed}"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.5"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <!-- Windows-style toggle switch -->
+        <Style x:Key="Switch" TargetType="CheckBox">
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <Grid Width="40" Height="20" Background="Transparent">
+                            <Border x:Name="Track" CornerRadius="10" BorderThickness="1" BorderBrush="{DynamicResource CcSecondary}" Background="Transparent"/>
+                            <Ellipse x:Name="Knob" Width="12" Height="12" Fill="{DynamicResource CcSecondary}" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="4,0,0,0"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Track" Property="Background" Value="{DynamicResource CcAccent}"/>
+                                <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource CcAccent}"/>
+                                <Setter TargetName="Knob" Property="Fill" Value="{DynamicResource CcOnAccent}"/>
+                                <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right"/>
+                                <Setter TargetName="Knob" Property="Margin" Value="0,0,4,0"/>
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Knob" Property="Width" Value="14"/>
+                                <Setter TargetName="Knob" Property="Height" Value="14"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.5"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="LinkButton" TargetType="Button">
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <TextBlock x:Name="Tb" Text="{TemplateBinding Content}" Foreground="{DynamicResource CcSecondary}" FontSize="12"/>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Tb" Property="TextDecorations" Value="Underline"/>
+                                <Setter TargetName="Tb" Property="Foreground" Value="{DynamicResource CcForeground}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <!-- 12px around the card leaves room for its shadow -->
+    <Grid Margin="12">
+        <Border Background="{DynamicResource CcFlyout}" CornerRadius="8">
+            <Border.Effect>
+                <DropShadowEffect BlurRadius="20" ShadowDepth="3" Direction="270" Opacity="0.28"/>
+            </Border.Effect>
+        </Border>
+        <Border Background="{DynamicResource CcFlyout}" BorderBrush="{DynamicResource CcBorder}" BorderThickness="1" CornerRadius="8" Padding="12,14">
+            <Grid>
+                <!-- Sound -->
+                <StackPanel x:Name="SoundPanel">
+                    <TextBlock Text="Sound" Style="{StaticResource Text}" FontSize="14" FontWeight="SemiBold" Margin="8,0,0,12"/>
+                    <Grid Margin="0,0,0,14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition/>
+                            <ColumnDefinition Width="36"/>
+                        </Grid.ColumnDefinitions>
+                        <Button x:Name="MuteButton" Style="{StaticResource RowButton}" Click="MuteButton_Click" ToolTip="Mute">
+                            <TextBlock x:Name="MuteGlyph" Style="{StaticResource Glyph}" Text="&#xE767;"/>
+                        </Button>
+                        <Slider x:Name="VolumeSlider" Grid.Column="1" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10"
+                                IsMoveToPointEnabled="True" VerticalAlignment="Center" Margin="6,0" ValueChanged="VolumeSlider_ValueChanged"/>
+                        <TextBlock x:Name="VolumeText" Grid.Column="2" Style="{StaticResource Text}" HorizontalAlignment="Right" Text="0"/>
+                    </Grid>
+                    <TextBlock Text="Output device" Style="{StaticResource Text}" FontSize="12" Foreground="{DynamicResource CcSecondary}" Margin="8,0,0,4"/>
+                    <StackPanel x:Name="OutputList"/>
+                    <Button Style="{StaticResource LinkButton}" Content="More sound settings" Click="SoundSettings_Click" Margin="8,12,0,0" HorizontalAlignment="Left"/>
+                </StackPanel>
+
+                <!-- Bluetooth -->
+                <StackPanel x:Name="BluetoothPanel" Visibility="Collapsed">
+                    <Grid Margin="8,0,0,10">
+                        <TextBlock Text="Bluetooth" Style="{StaticResource Text}" FontSize="14" FontWeight="SemiBold"/>
+                        <CheckBox x:Name="RadioToggle" Style="{StaticResource Switch}" HorizontalAlignment="Right" VerticalAlignment="Center" Click="RadioToggle_Click" ToolTip="Turn Bluetooth on or off"/>
+                    </Grid>
+                    <TextBlock x:Name="BluetoothStatus" Style="{StaticResource Text}" FontSize="12" Foreground="{DynamicResource CcSecondary}" TextWrapping="Wrap" Margin="8,0,0,6" Text="Loading…"/>
+                    <StackPanel x:Name="DeviceList"/>
+                    <Button Style="{StaticResource LinkButton}" Content="More Bluetooth settings" Click="BluetoothSettings_Click" Margin="8,12,0,0" HorizontalAlignment="Left"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

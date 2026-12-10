@@ -81,6 +81,8 @@
                 <Rectangle Stroke="#30242424" Fill="#20808080" RadiusX="5" RadiusY="5"/>
                 <CheckBox x:Name="dockModeCheckBox" Content="macOS Dock mode" Margin="12,10,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" Click="dockModeCheckBox_Click"
                           ToolTip="Centres the taskbar and trims it into one floating, rounded dock around your apps. The tray/clock appears when the mouse is over its corner (Win+F2 pins it). Windows 11 only."/>
+                <CheckBox x:Name="controlCenterCheckBox" Content="Control Center next to the dock" Margin="12,42,0,0" HorizontalAlignment="Left" VerticalAlignment="Top"
+                          ToolTip="A small pill to the right of the dock with sound output, volume and Bluetooth devices. Windows 11 22H2 or newer, dynamic mode."/>
                 <wpfui:Button x:Name="taskbarRectStandIn" Margin="126,0,126,5" VerticalAlignment="Bottom" Click="taskbarRectStandIn_Click" Appearance="Primary" Height="32"/>
                 <wpfui:Button x:Name="trayRectStandIn" Margin="415,0,5,5" Click="trayRectStandIn_Click" VerticalAlignment="Bottom" Height="32" Appearance="Secondary"/>
                 <wpfui:Button x:Name="widgetsRectStandIn" Margin="5,0,415,5" Click="widgetsRectStandIn_Click" VerticalAlignment="Bottom" Height="32" Appearance="Secondary"/>

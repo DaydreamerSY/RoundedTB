@@ -286,6 +286,7 @@ namespace RoundedTB
             }
 
             CornerSmoothing.Apply(taskbar, shapes, !settings.DisableCornerSmoothing);
+            ControlCenter.ControlCenterManager.Update(taskbar, appList.Value, settings);
             if (settings.CompositionCompat)
             {
                 Interaction.UpdateTranslucentTB(taskbar.TaskbarHwnd);
@@ -299,6 +300,7 @@ namespace RoundedTB
         public static void ResetTaskbar(Types.Taskbar taskbar, Types.Settings settings)
         {
             CornerSmoothing.Hide(taskbar.TaskbarHwnd);
+            ControlCenter.ControlCenterManager.Hide(taskbar.TaskbarHwnd);
             LocalPInvoke.SetWindowRgn(taskbar.TaskbarHwnd, IntPtr.Zero, true);
             LocalPInvoke.SetLayeredWindowAttributes(taskbar.TaskbarHwnd, 0, 255, LocalPInvoke.LWA_ALPHA);
             int style = LocalPInvoke.GetWindowLong(taskbar.TaskbarHwnd, LocalPInvoke.GWL_EXSTYLE).ToInt32();
@@ -337,6 +339,8 @@ namespace RoundedTB
                     Width = Convert.ToInt32(taskbar.TaskbarRect.Right - taskbar.TaskbarRect.Left - (settings.SimpleTaskbarLayout.MarginRight * taskbar.ScaleFactor)) + 1,
                     Height = Convert.ToInt32(taskbar.TaskbarRect.Bottom - taskbar.TaskbarRect.Top - (settings.SimpleTaskbarLayout.MarginBottom * taskbar.ScaleFactor)) + 1
                 };
+
+                ControlCenter.ControlCenterManager.Hide(taskbar.TaskbarHwnd); // The Control Center sits next to a dock, not a full taskbar
 
                 // Same rectangle CreateRoundRectRgn used to get, built pixel by pixel so the corners can be anti-aliased
                 CornerSmoothing.Apply(taskbar, new List<CornerSmoothing.Shape>
@@ -495,6 +499,7 @@ namespace RoundedTB
 
                 // Apply the final region to the taskbar
                 CornerSmoothing.Hide(taskbar.TaskbarHwnd); // Legacy layout: plain region, no overlays
+                ControlCenter.ControlCenterManager.Hide(taskbar.TaskbarHwnd);
                 LocalPInvoke.SetWindowRgn(taskbar.TaskbarHwnd, mainRegion, true);
                 if (settings.CompositionCompat)
                 {

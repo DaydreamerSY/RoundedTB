@@ -17,6 +17,15 @@
 >   open and close. Windows doesn't let the clock/tray be moved next to the apps, so the tray is hidden and slides
 >   back in while the mouse is over its corner. Press <kbd>Win</kbd>+<kbd>F2</kbd> to keep it pinned. Combine it with
 >   *Auto-hide: Always hide* to make the dock fade in at the bottom edge. Every value can still be tweaked per segment.
+> - **Control Center.** Tick *Control Center next to the dock* (the Dock preset turns it on). A small pill to the
+>   right of the dock on the main monitor, in the taskbar's colour, with two buttons:
+>   - **Sound:** volume slider, mute, and every output device. Click one to make it the default for all apps.
+>   - **Bluetooth:** radio on/off and paired devices with their connection state. Headphones and speakers get a
+>     *Connect* / *Disconnect* button. It sends the Bluetooth audio driver the same request as *Connect* in
+>     the classic Sound control panel. Other devices (mice, keyboards, controllers) connect by themselves when switched on.
+>
+>   The pill and the anti-aliased corner overlays hide while a fullscreen app (game, video, slideshow) covers the
+>   monitor.
 > - Launching RoundedTB yourself opens the settings window. Windows 11 hides new tray icons in the `^` overflow, so
 >   this used to look like nothing happened. Runs from the startup shortcut stay in the background.
 > - "Show tray/widgets on hover" now keeps state per taskbar and only redraws when it changes. It used to flip-flop
