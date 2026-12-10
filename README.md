@@ -38,8 +38,8 @@
 > **Build:** `dotnet publish RoundedTB/RoundedTB.csproj -c Release -r win-x64 --self-contained false -o out`
 > (requires the .NET 8 SDK or newer; running it needs the .NET 8 Desktop Runtime).
 >
-> **Limits:** Windows only lets RoundedTB clip the taskbar, not redraw it. Dock-style icon magnification, moving the
-> clock to the top of the screen are not possible this way.
+> **Limits:** Windows only lets RoundedTB clip the taskbar, not redraw it. Dock-style icon magnification and moving the
+> clock next to the apps or to the top of the screen are not possible this way.
 
 ![image](https://user-images.githubusercontent.com/31840547/134795141-76349eaf-12da-40f8-b2a0-d7b7c268d152.png)
 
