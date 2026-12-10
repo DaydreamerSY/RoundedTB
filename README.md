@@ -23,7 +23,7 @@
 >   with two or more monitors and redraw constantly.
 > - If explorer drops the taskbar region (theme or DPI changes), RoundedTB now applies it again.
 > - Fixes: crash when loading settings from older releases (R3.x); secondary taskbars reading the main taskbar's
->   tray position; logging to `%LOCALAPPDATA%\\rtb.log` re-enabled.
+>   tray position; logging to `%LOCALAPPDATA%\rtb.log` re-enabled.
 > - Builds on **.NET 8** with the plain .NET SDK (`dotnet build`), with no Visual Studio, COM interop or MSBuild-only
 >   steps.
 >
