@@ -21,6 +21,14 @@
 >   this used to look like nothing happened. Runs from the startup shortcut stay in the background.
 > - "Show tray/widgets on hover" now keeps state per taskbar and only redraws when it changes. It used to flip-flop
 >   with two or more monitors and redraw constantly.
+> - **Anti-aliased corners.** Window regions are 1-bit, which is why rounded taskbars always looked jagged.
+>   The region now keeps only the fully covered pixels, and a click-through overlay paints the edge pixels in the
+>   taskbar's colour at partial alpha. The colour is re-sampled every ~2 s, so theme and wallpaper changes are picked
+>   up. Set `"DisableCornerSmoothing": true` in `rtb.json` to turn it off.
+> - No more jump on the right-hand side when opening the hidden-icons `^` flyout: tray size changes are only
+>   followed once they've settled, and the region is only re-applied when it actually changed.
+> - Dock preset floats 2px: Windows draws the running-app indicator ~5px above the bottom of the 48px taskbar, and
+>   24H2+ can't make the taskbar taller, so bigger bottom margins crop that indicator.
 > - If explorer drops the taskbar region (theme or DPI changes), RoundedTB now applies it again.
 > - Fixes: crash when loading settings from older releases (R3.x); secondary taskbars reading the main taskbar's
 >   tray position; logging to `%LOCALAPPDATA%\rtb.log` re-enabled.
@@ -31,7 +39,7 @@
 > (requires the .NET 8 SDK or newer; running it needs the .NET 8 Desktop Runtime).
 >
 > **Limits:** Windows only lets RoundedTB clip the taskbar, not redraw it. Dock-style icon magnification, moving the
-> clock to the top of the screen, and anti-aliased corners are not possible this way.
+> clock to the top of the screen are not possible this way.
 
 ![image](https://user-images.githubusercontent.com/31840547/134795141-76349eaf-12da-40f8-b2a0-d7b7c268d152.png)
 
@@ -62,7 +70,7 @@ The advanced options allow for further customisation, at the cost of some user-f
 
 ## Known issues
  - Auto-hiding is still incredibly experimental and may lead to a lot of flickering, especially with TranslucentTB compatibility or dynamic/split mode enabled. ([#36](https://github.com/torchgm/RoundedTB/issues/36))
- - Rounded corners are not antialiased due to a Windows limitation. ([#4](https://github.com/torchgm/RoundedTB/issues/4))
+ - Rounded corners are not antialiased due to a Windows limitation (fixed in this fork with an overlay). ([#4](https://github.com/torchgm/RoundedTB/issues/4))
  - Dynamic mode won't hide the left side of the taskbar if the taskbar alignment has never been changed. This can be worked around by changing the alignment to Left and back to Center. ([#98](https://github.com/torchgm/RoundedTB/issues/98)) 
  - Dynamic mode/split mode only work correctly when the taskbar is horizontal at the top/bottom of the screen.
  - Split mode on Windows 10 only supports the main taskbar, secondary taskbars will not be split.

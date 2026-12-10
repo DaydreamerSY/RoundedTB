@@ -14,6 +14,17 @@ namespace RoundedTB
         public MainWindow mw;
         bool redrawOverride = false;
         int infrequentCount = 0;
+        int colourCheckCount = 0;
+
+        // How long a new tray size has to stay the same before the region follows it. Pressing the "^" (hidden
+        // icons) button plays a short grow animation on it, which used to rebuild the region twice and make the
+        // right-hand side of the taskbar jump.
+        const int TraySettleMilliseconds = 350;
+
+        static bool SameRect(LocalPInvoke.RECT a, LocalPInvoke.RECT b)
+        {
+            return a.Left == b.Left && a.Top == b.Top && a.Right == b.Right && a.Bottom == b.Bottom;
+        }
 
         public Background()
         {
@@ -87,6 +98,13 @@ namespace RoundedTB
                             infrequentCount = 0;
                         }
 
+                        // Every ~2 seconds, check whether the taskbar colour under the anti-aliased corners has changed
+                        bool checkColours = ++colourCheckCount >= 20;
+                        if (checkColours)
+                        {
+                            colourCheckCount = 0;
+                        }
+
                         // Check if the taskbar is centred, and if it is, directly update the settings; using an interim bool to avoid delaying because I'm lazy
                         bool isCentred = Taskbar.CheckIfCentred();
                         mw.activeSettings.IsCentred = isCentred;
@@ -114,6 +132,25 @@ namespace RoundedTB
                             }
                             // Get the latest quick details of this taskbar
                             Types.Taskbar newTaskbar = Taskbar.GetQuickTaskbarRects(taskbars[current].TaskbarHwnd, taskbars[current].TrayHwnd, taskbars[current].AppListHwnd);
+
+                            // Only follow tray size changes once they've settled (see TraySettleMilliseconds)
+                            if (!SameRect(newTaskbar.TrayRect, taskbars[current].TrayRect) && !ModernTaskbar.IsEmpty(taskbars[current].TrayRect))
+                            {
+                                if (!SameRect(newTaskbar.TrayRect, taskbars[current].PendingTrayRect))
+                                {
+                                    taskbars[current].PendingTrayRect = newTaskbar.TrayRect;
+                                    taskbars[current].PendingTraySince = DateTime.UtcNow;
+                                }
+                                if ((DateTime.UtcNow - taskbars[current].PendingTraySince).TotalMilliseconds < TraySettleMilliseconds)
+                                {
+                                    newTaskbar.TrayRect = taskbars[current].TrayRect;
+                                }
+                            }
+
+                            if (checkColours && !taskbars[current].TaskbarHidden && CornerSmoothing.ColourChanged(taskbars[current]))
+                            {
+                                taskbars[current].Ignored = true;
+                            }
 
 
                             // If the taskbar's monitor has a maximised window, reset it so it's "filled"
@@ -208,6 +245,7 @@ namespace RoundedTB
                                     }
                                     taskbars[current].Ignored = true;
                                     taskbars[current].TaskbarHidden = true;
+                                    CornerSmoothing.Hide(taskbars[current].TaskbarHwnd); // Don't leave the smoothed edges floating on their own
                                     Debug.WriteLine("MouseOff TB");
                                 }
                             }

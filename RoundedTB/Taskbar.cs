@@ -210,7 +210,7 @@ namespace RoundedTB
         /// The segment is first grown by a little padding (the UIA rects hug the buttons exactly), clamped to the
         /// taskbar, and then inset by the user's margins - so margins keep meaning "distance from the edge".
         /// </summary>
-        private static IntPtr CreateModernSegmentRegion(LocalPInvoke.RECT segment, Types.SegmentSettings layout, Types.Taskbar taskbar)
+        private static CornerSmoothing.Shape? CreateModernSegmentShape(LocalPInvoke.RECT segment, Types.SegmentSettings layout, Types.Taskbar taskbar)
         {
             double scale = taskbar.ScaleFactor;
             int width = taskbar.TaskbarRect.Right - taskbar.TaskbarRect.Left;
@@ -224,13 +224,13 @@ namespace RoundedTB
             right -= Convert.ToInt32(layout.MarginRight * scale);
             int top = Convert.ToInt32(layout.MarginTop * scale);
             int bottom = height - Convert.ToInt32(layout.MarginBottom * scale);
-            int radius = Convert.ToInt32(layout.CornerRadius * scale);
 
             if (right <= left || bottom <= top)
             {
-                return IntPtr.Zero;
+                return null;
             }
-            return LocalPInvoke.CreateRoundRectRgn(left, top, right + 1, bottom + 1, radius, radius);
+            // CornerRadius has always been passed to CreateRoundRectRgn as the ellipse *diameter*; keep that look
+            return new CornerSmoothing.Shape { X0 = left, Y0 = top, X1 = right, Y1 = bottom, Radius = layout.CornerRadius * scale / 2.0 };
         }
 
         /// <summary>
@@ -259,34 +259,33 @@ namespace RoundedTB
         /// </summary>
         private static bool UpdateModernDynamicTaskbar(Types.Taskbar taskbar, Types.Settings settings)
         {
-            IntPtr mainRegion = CreateModernSegmentRegion(taskbar.AppListRect, settings.DynamicAppListLayout, taskbar);
-            if (mainRegion == IntPtr.Zero)
+            List<CornerSmoothing.Shape> shapes = new List<CornerSmoothing.Shape>();
+            CornerSmoothing.Shape? appList = CreateModernSegmentShape(taskbar.AppListRect, settings.DynamicAppListLayout, taskbar);
+            if (appList == null)
             {
                 return false;
             }
-
-            void Merge(IntPtr extra)
-            {
-                if (extra == IntPtr.Zero)
-                {
-                    return;
-                }
-                LocalPInvoke.CombineRgn(mainRegion, mainRegion, extra, LocalPInvoke.RGN_OR);
-                LocalPInvoke.DeleteObject(extra);
-            }
+            shapes.Add(appList.Value);
 
             if (TrayVisible(taskbar, settings) && !ModernTaskbar.IsEmpty(taskbar.TrayRect))
             {
-                Merge(CreateModernSegmentRegion(taskbar.TrayRect, settings.DynamicTrayLayout, taskbar));
+                CornerSmoothing.Shape? tray = CreateModernSegmentShape(taskbar.TrayRect, settings.DynamicTrayLayout, taskbar);
+                if (tray != null)
+                {
+                    shapes.Add(tray.Value);
+                }
             }
 
             if (WidgetsVisible(taskbar, settings) && !ModernTaskbar.IsEmpty(taskbar.WidgetsRect))
             {
-                Merge(CreateModernSegmentRegion(taskbar.WidgetsRect, settings.DynamicWidgetsLayout, taskbar));
+                CornerSmoothing.Shape? widgets = CreateModernSegmentShape(taskbar.WidgetsRect, settings.DynamicWidgetsLayout, taskbar);
+                if (widgets != null)
+                {
+                    shapes.Add(widgets.Value);
+                }
             }
 
-            // The window takes ownership of the region, so it must not be deleted here
-            LocalPInvoke.SetWindowRgn(taskbar.TaskbarHwnd, mainRegion, true);
+            CornerSmoothing.Apply(taskbar, shapes, !settings.DisableCornerSmoothing);
             if (settings.CompositionCompat)
             {
                 Interaction.UpdateTranslucentTB(taskbar.TaskbarHwnd);
@@ -299,6 +298,7 @@ namespace RoundedTB
         /// </summary>
         public static void ResetTaskbar(Types.Taskbar taskbar, Types.Settings settings)
         {
+            CornerSmoothing.Hide(taskbar.TaskbarHwnd);
             LocalPInvoke.SetWindowRgn(taskbar.TaskbarHwnd, IntPtr.Zero, true);
             LocalPInvoke.SetLayeredWindowAttributes(taskbar.TaskbarHwnd, 0, 255, LocalPInvoke.LWA_ALPHA);
             int style = LocalPInvoke.GetWindowLong(taskbar.TaskbarHwnd, LocalPInvoke.GWL_EXSTYLE).ToInt32();
@@ -338,8 +338,18 @@ namespace RoundedTB
                     Height = Convert.ToInt32(taskbar.TaskbarRect.Bottom - taskbar.TaskbarRect.Top - (settings.SimpleTaskbarLayout.MarginBottom * taskbar.ScaleFactor)) + 1
                 };
 
-                IntPtr region = LocalPInvoke.CreateRoundRectRgn(taskbarEffectiveRegion.Left, taskbarEffectiveRegion.Top, taskbarEffectiveRegion.Width, taskbarEffectiveRegion.Height, taskbarEffectiveRegion.CornerRadius, taskbarEffectiveRegion.CornerRadius);
-                LocalPInvoke.SetWindowRgn(taskbar.TaskbarHwnd, region, true);
+                // Same rectangle CreateRoundRectRgn used to get, built pixel by pixel so the corners can be anti-aliased
+                CornerSmoothing.Apply(taskbar, new List<CornerSmoothing.Shape>
+                {
+                    new CornerSmoothing.Shape
+                    {
+                        X0 = taskbarEffectiveRegion.Left,
+                        Y0 = taskbarEffectiveRegion.Top,
+                        X1 = taskbarEffectiveRegion.Width - 1,
+                        Y1 = taskbarEffectiveRegion.Height - 1,
+                        Radius = taskbarEffectiveRegion.CornerRadius / 2.0
+                    }
+                }, !settings.DisableCornerSmoothing);
                 if (settings.CompositionCompat)
                 {
                     Interaction.UpdateTranslucentTB(taskbar.TaskbarHwnd);
@@ -484,6 +494,7 @@ namespace RoundedTB
                 }
 
                 // Apply the final region to the taskbar
+                CornerSmoothing.Hide(taskbar.TaskbarHwnd); // Legacy layout: plain region, no overlays
                 LocalPInvoke.SetWindowRgn(taskbar.TaskbarHwnd, mainRegion, true);
                 if (settings.CompositionCompat)
                 {

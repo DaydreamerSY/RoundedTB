@@ -574,6 +574,7 @@ namespace RoundedTB
                     {
                         Taskbar.ResetTaskbar(tbDeets, activeSettings);
                     }
+                    CornerSmoothing.HideAll();
                     if (activeSettings.AutoHide > 0)
                     {
                         AutoHide(false, taskbarDetails);
@@ -858,9 +859,11 @@ namespace RoundedTB
         /// </summary>
         public void ApplyDockPreset()
         {
-            activeSettings.DynamicAppListLayout = new Types.SegmentSettings { CornerRadius = 22, MarginTop = 3, MarginBottom = 5, MarginLeft = 0, MarginRight = 0 };
-            activeSettings.DynamicTrayLayout = new Types.SegmentSettings { CornerRadius = 22, MarginTop = 3, MarginBottom = 5, MarginLeft = 0, MarginRight = 8 };
-            activeSettings.DynamicWidgetsLayout = new Types.SegmentSettings { CornerRadius = 22, MarginTop = 3, MarginBottom = 5, MarginLeft = 8, MarginRight = 0 };
+            // Windows draws the running-app indicator only ~5px above the bottom of the 48px taskbar (and can't be
+            // made taller on 24H2+), so the dock floats 2px: enough to look detached while leaving ~3px under the indicator.
+            activeSettings.DynamicAppListLayout = new Types.SegmentSettings { CornerRadius = 24, MarginTop = 2, MarginBottom = 2, MarginLeft = 0, MarginRight = 0 };
+            activeSettings.DynamicTrayLayout = new Types.SegmentSettings { CornerRadius = 24, MarginTop = 2, MarginBottom = 2, MarginLeft = 0, MarginRight = 6 };
+            activeSettings.DynamicWidgetsLayout = new Types.SegmentSettings { CornerRadius = 24, MarginTop = 2, MarginBottom = 2, MarginLeft = 6, MarginRight = 0 };
 
             dynamicCheckBox.IsChecked = true;
             // One pill in the middle: Windows won't let the tray be moved next to the apps, so it is hidden and
