@@ -24,7 +24,10 @@ namespace RoundedTB
     {
         public const int FirstSupportedBuild = 22621; // Windows 11 22H2
 
-        private static readonly ConcurrentDictionary<IntPtr, AutomationElement> frameCache = new();
+        // The frame is looked up again every few seconds: explorer can rebuild it (display or settings changes), and a
+        // stale element may keep answering with the old buttons, which would freeze the dock at its old size.
+        private static readonly ConcurrentDictionary<IntPtr, (AutomationElement frame, DateTime found)> frameCache = new();
+        private static readonly TimeSpan FrameLifetime = TimeSpan.FromSeconds(3);
         private static readonly Lazy<bool> isSupported = new(() =>
         {
             try
@@ -99,9 +102,9 @@ namespace RoundedTB
 
         private static AutomationElement GetFrame(IntPtr taskbarHwnd, bool forceRefresh)
         {
-            if (!forceRefresh && frameCache.TryGetValue(taskbarHwnd, out AutomationElement cached))
+            if (!forceRefresh && frameCache.TryGetValue(taskbarHwnd, out var cached) && DateTime.UtcNow - cached.found < FrameLifetime)
             {
-                return cached;
+                return cached.frame;
             }
 
             AutomationElement root = AutomationElement.FromHandle(taskbarHwnd);
@@ -111,7 +114,7 @@ namespace RoundedTB
 
             if (frame != null)
             {
-                frameCache[taskbarHwnd] = frame;
+                frameCache[taskbarHwnd] = (frame, DateTime.UtcNow);
             }
             return frame;
         }

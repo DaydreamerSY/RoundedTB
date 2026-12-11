@@ -126,6 +126,14 @@ namespace RoundedTB
         [DllImport("user32.dll", CharSet = CharSet.Auto, SetLastError = true)]
         public static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
 
+        // Reads the title straight from the window structure. Unlike GetWindowText it never sends WM_GETTEXT, so it
+        // can't block on a busy thread (GetWindowText does send it to windows of our own process).
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        public static extern int InternalGetWindowText(IntPtr hWnd, StringBuilder pString, int cchMaxCount);
+
+        [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW")]
+        public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam, uint fuFlags, uint uTimeout, out IntPtr lpdwResult);
+
         [DllImport("user32.dll")]
         public static extern bool SetForegroundWindow(IntPtr hWnd);
 

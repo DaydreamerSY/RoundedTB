@@ -97,7 +97,7 @@ namespace RoundedTB
                     try
                     {
                         LocalPInvoke.GetClassName(hwnd, windowClass, 1024);
-                        LocalPInvoke.GetWindowText(hwnd, windowTitle, 1024);
+                        LocalPInvoke.InternalGetWindowText(hwnd, windowTitle, 1024);
 
                         if (windowClass.ToString().Contains("HwndWrapper[RoundedTB.exe") && windowTitle.ToString() == "RoundedTB")
                         {
@@ -129,6 +129,19 @@ namespace RoundedTB
             taskbarThread.WorkerSupportsCancellation = true;
             taskbarThread.WorkerReportsProgress = true;
             taskbarThread.DoWork +=background.DoWork;
+
+            // If the background loop ever stops ticking, write down where it got stuck (it once froze the dock silently)
+            System.Windows.Threading.DispatcherTimer loopWatchdog = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+            DateTime lastStuckReport = DateTime.MinValue;
+            loopWatchdog.Tick += (s, e) =>
+            {
+                if (taskbarThread.IsBusy && RoundedTB.Background.SecondsSinceHeartbeat > 10 && (DateTime.UtcNow - lastStuckReport).TotalSeconds > 60)
+                {
+                    lastStuckReport = DateTime.UtcNow;
+                    interaction.AddLog($"Background loop has been stuck for {RoundedTB.Background.SecondsSinceHeartbeat:0}s while {RoundedTB.Background.Step}");
+                }
+            };
+            loopWatchdog.Start();
 
             // Load settings into memory/UI
             interaction.FileSystem();
@@ -512,24 +525,15 @@ namespace RoundedTB
                     }
                 }
             }
-            catch (InvalidOperationException aaaa)
+            catch (Exception aaaa)
             {
-                interaction.AddLog(aaaa.Message);
+                interaction.AddLog($"Couldn't apply the settings right away: {aaaa}");
             }
 
-
+            // The loop reads the settings on every pass, so it only needs starting when it isn't running. It used to be
+            // cancelled and restarted here, waiting for it without a time limit, which hung this window when it was stuck.
             if (taskbarThread.IsBusy == false)
             {
-                taskbarThread.RunWorkerAsync((mt, ml, mb, mr, 0));
-            }
-            else
-            {
-                taskbarThread.CancelAsync();
-                while (taskbarThread.IsBusy == true)
-                {
-                    System.Windows.Forms.Application.DoEvents();
-                    System.Threading.Thread.Sleep(100);
-                }
                 taskbarThread.RunWorkerAsync((mt, ml, mb, mr, 0));
             }
 
@@ -569,10 +573,16 @@ namespace RoundedTB
                 {
                     interaction.AddLog(aaaa.Message);
                 }
-                while (taskbarThread.IsBusy == true)
+                // Give the loop a moment to finish its pass, but don't let a stuck loop keep RoundedTB from exiting
+                DateTime waitUntil = DateTime.UtcNow.AddSeconds(3);
+                while (taskbarThread.IsBusy == true && DateTime.UtcNow < waitUntil)
                 {
                     System.Windows.Forms.Application.DoEvents();
                     System.Threading.Thread.Sleep(100);
+                }
+                if (taskbarThread.IsBusy)
+                {
+                    interaction.AddLog($"Background loop didn't stop (stuck while {RoundedTB.Background.Step}); exiting anyway");
                 }
 
                 try

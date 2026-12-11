@@ -32,8 +32,46 @@ namespace RoundedTB
         private class OverlaySet
         {
             public readonly List<IntPtr> Windows = new List<IntPtr>();
-            public uint Colour; // 0x00RRGGBB sampled from the taskbar
-            public int SampleX, SampleY; // Taskbar-relative pixel the colour was sampled from
+            public uint Colour; // 0x00RRGGBB the overlays are drawn with
+            public int SampleX, SampleY; // Taskbar-relative pixel the colour is sampled from
+
+            // With transparency effects the taskbar shows a blur of whatever is behind it, so single samples jump
+            // around while a video or game plays there. Overlays follow a running average instead, which used to be
+            // redrawn every 2 seconds for nothing.
+            private double avgR = -1, avgG, avgB;
+            private uint previous = uint.MaxValue;
+
+            public uint AddSample(uint colour)
+            {
+                double r = (colour >> 16) & 0xFF, g = (colour >> 8) & 0xFF, b = colour & 0xFF;
+                uint average = Average();
+                bool consistentJump = previous != uint.MaxValue && ColourDistance(colour, previous) <= 12
+                    && ColourDistance(colour, average) > 40 && ColourDistance(previous, average) > 40;
+                if (avgR < 0 || consistentJump)
+                {
+                    // First sample, or a real switch (theme, wallpaper) seen twice in a row: follow it at once
+                    avgR = r;
+                    avgG = g;
+                    avgB = b;
+                }
+                else
+                {
+                    avgR += (r - avgR) * 0.2;
+                    avgG += (g - avgG) * 0.2;
+                    avgB += (b - avgB) * 0.2;
+                }
+                previous = colour;
+                return Average();
+            }
+
+            private uint Average()
+            {
+                if (avgR < 0)
+                {
+                    return 0;
+                }
+                return ((uint)Math.Round(avgR) << 16) | ((uint)Math.Round(avgG) << 8) | (uint)Math.Round(avgB);
+            }
         }
 
         private static readonly Dictionary<IntPtr, OverlaySet> overlays = new Dictionary<IntPtr, OverlaySet>();
@@ -104,6 +142,7 @@ namespace RoundedTB
                     set = new OverlaySet();
                     overlays[taskbar.TaskbarHwnd] = set;
                 }
+                colour = set.AddSample(colour);
                 set.Colour = colour;
             }
 
@@ -190,7 +229,12 @@ namespace RoundedTB
                 }
             }
             uint now = SamplePixel(taskbar.TaskbarRect.Left + set.SampleX, taskbar.TaskbarRect.Top + set.SampleY);
-            return ColourDistance(now, set.Colour) > 6;
+            uint average;
+            lock (sync)
+            {
+                average = set.AddSample(now);
+            }
+            return ColourDistance(average, set.Colour) > 10;
         }
 
         // ---------------------------------------------------------------- geometry

@@ -194,7 +194,15 @@ namespace RoundedTB
         // Request that TranslucentTB forefully refesh the taskbar
         public static IntPtr UpdateTranslucentTB(IntPtr taskbarHwnd)
         {
-            return LocalPInvoke.SendMessage(LocalPInvoke.FindWindow("TTB_WorkerWindow", "TTB_WorkerWindow"), LocalPInvoke.RegisterWindowMessage("TTB_ForceRefreshTaskbar"), 0, taskbarHwnd);
+            IntPtr worker = LocalPInvoke.FindWindow("TTB_WorkerWindow", "TTB_WorkerWindow");
+            if (worker == IntPtr.Zero)
+            {
+                return IntPtr.Zero; // TranslucentTB isn't running
+            }
+            // With a timeout: a busy TranslucentTB must not stall RoundedTB's background loop
+            LocalPInvoke.SendMessageTimeout(worker, (uint)LocalPInvoke.RegisterWindowMessage("TTB_ForceRefreshTaskbar"), IntPtr.Zero, taskbarHwnd,
+                LocalPInvoke.SMTO_ABORTIFHUNG, 250, out IntPtr result);
+            return result;
         }
         
         // Attempt to forcefully refresh the taskbar
