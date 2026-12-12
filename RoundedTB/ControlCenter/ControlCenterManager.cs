@@ -63,6 +63,25 @@ namespace RoundedTB.ControlCenter
         }
 
         /// <summary>
+        /// The taskbar under the dock changed colour: repaint the pill to match, without moving it.
+        /// </summary>
+        public static void Recolour(IntPtr taskbarHwnd, uint colour)
+        {
+            if (!IsMainTaskbar(taskbarHwnd))
+            {
+                return;
+            }
+            UiDispatcher?.BeginInvoke(new Action(() =>
+            {
+                currentColour = colour;
+                if (pill != null && pill.IsVisible)
+                {
+                    Theme.Current(colour).ApplyTo(pill.Resources);
+                }
+            }));
+        }
+
+        /// <summary>
         /// Hides the pill (and any flyout) if the given taskbar is the main one.
         /// </summary>
         public static void Hide(IntPtr taskbarHwnd)

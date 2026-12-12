@@ -24,10 +24,12 @@ namespace RoundedTB
     {
         public const int FirstSupportedBuild = 22621; // Windows 11 22H2
 
-        // The frame is looked up again every few seconds: explorer can rebuild it (display or settings changes), and a
-        // stale element may keep answering with the old buttons, which would freeze the dock at its old size.
-        private static readonly ConcurrentDictionary<IntPtr, (AutomationElement frame, DateTime found)> frameCache = new();
-        private static readonly TimeSpan FrameLifetime = TimeSpan.FromSeconds(3);
+        // Explorer can rebuild the frame (display or settings changes), and a stale element might keep answering with the
+        // old buttons, freezing the dock at its old size. Finding the frame walks the taskbar's whole automation tree,
+        // several milliseconds of CPU, so it isn't done on every read: again when the XAML island hosting it is replaced
+        // (its InputSite window changes, a cheap Win32 check), and at least once a minute in any case.
+        private static readonly ConcurrentDictionary<IntPtr, (AutomationElement frame, IntPtr site, DateTime found)> frameCache = new();
+        private static readonly TimeSpan FrameLifetime = TimeSpan.FromSeconds(60);
         private static readonly Lazy<bool> isSupported = new(() =>
         {
             try
@@ -102,7 +104,8 @@ namespace RoundedTB
 
         private static AutomationElement GetFrame(IntPtr taskbarHwnd, bool forceRefresh)
         {
-            if (!forceRefresh && frameCache.TryGetValue(taskbarHwnd, out var cached) && DateTime.UtcNow - cached.found < FrameLifetime)
+            IntPtr site = GetInputSite(taskbarHwnd);
+            if (!forceRefresh && frameCache.TryGetValue(taskbarHwnd, out var cached) && cached.site == site && DateTime.UtcNow - cached.found < FrameLifetime)
             {
                 return cached.frame;
             }
@@ -114,9 +117,18 @@ namespace RoundedTB
 
             if (frame != null)
             {
-                frameCache[taskbarHwnd] = (frame, DateTime.UtcNow);
+                frameCache[taskbarHwnd] = (frame, site, DateTime.UtcNow);
             }
             return frame;
+        }
+
+        /// <summary>
+        /// The window of the XAML island that hosts the taskbar's content (Shell_TrayWnd > DesktopWindowContentBridge > InputSite).
+        /// </summary>
+        private static IntPtr GetInputSite(IntPtr taskbarHwnd)
+        {
+            IntPtr bridge = LocalPInvoke.FindWindowExA(taskbarHwnd, IntPtr.Zero, "Windows.UI.Composition.DesktopWindowContentBridge", null);
+            return bridge == IntPtr.Zero ? IntPtr.Zero : LocalPInvoke.FindWindowExA(bridge, IntPtr.Zero, "Windows.UI.Input.InputSite.WindowClass", null);
         }
 
         private static CacheRequest NewCacheRequest()

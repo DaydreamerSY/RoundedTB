@@ -35,6 +35,10 @@ namespace RoundedTB
             public uint Colour; // 0x00RRGGBB the overlays are drawn with
             public int SampleX, SampleY; // Taskbar-relative pixel the colour is sampled from
 
+            // What the overlays currently show, kept so a colour change can repaint them without redoing the shapes.
+            // Null while they're hidden.
+            public List<(int x, int y, Shape shape, byte[] coverage)> Edges;
+
             // With transparency effects the taskbar shows a blur of whatever is behind it, so single samples jump
             // around while a video or game plays there. Overlays follow a running average instead, which used to be
             // redrawn every 2 seconds for nothing.
@@ -134,31 +138,50 @@ namespace RoundedTB
                 return;
             }
 
-            uint colour = SampleTaskbarColour(taskbar, edges[0].shape);
+            List<(int x, int y, Shape shape, byte[] coverage)> placed = new List<(int, int, Shape, byte[])>();
+            foreach ((Shape shape, byte[] coverage) in edges)
+            {
+                placed.Add((taskbar.TaskbarRect.Left + shape.X0, taskbar.TaskbarRect.Top + shape.Y0, shape, coverage));
+            }
+
+            uint sampled = SampleTaskbarColour(taskbar, edges[0].shape);
+            OverlaySet set;
+            uint colour;
             lock (sync)
             {
-                if (!overlays.TryGetValue(taskbar.TaskbarHwnd, out OverlaySet set))
+                if (!overlays.TryGetValue(taskbar.TaskbarHwnd, out set))
                 {
                     set = new OverlaySet();
                     overlays[taskbar.TaskbarHwnd] = set;
                 }
-                colour = set.AddSample(colour);
-                set.Colour = colour;
+                colour = set.AddSample(sampled);
             }
 
-            // Build the bitmaps here (background thread), then hand them to the overlay thread
-            List<(int x, int y, int w, int h, uint[] pixels)> bitmaps = new List<(int, int, int, int, uint[])>();
-            foreach ((Shape shape, byte[] coverage) in edges)
+            List<(int x, int y, int w, int h, uint[] pixels)> bitmaps = BuildBitmaps(placed, colour);
+            lock (sync)
             {
-                bitmaps.Add((
-                    taskbar.TaskbarRect.Left + shape.X0,
-                    taskbar.TaskbarRect.Top + shape.Y0,
-                    shape.Width,
-                    shape.Height,
-                    BuildEdgePixels(shape, coverage, colour)));
+                set.Colour = colour;
+                set.Edges = placed;
+                Show(taskbar.TaskbarHwnd, bitmaps);
             }
+        }
 
-            IntPtr taskbarHwnd = taskbar.TaskbarHwnd;
+        private static List<(int x, int y, int w, int h, uint[] pixels)> BuildBitmaps(List<(int x, int y, Shape shape, byte[] coverage)> edges, uint colour)
+        {
+            List<(int x, int y, int w, int h, uint[] pixels)> bitmaps = new List<(int, int, int, int, uint[])>();
+            foreach ((int x, int y, Shape shape, byte[] coverage) in edges)
+            {
+                bitmaps.Add((x, y, shape.Width, shape.Height, BuildEdgePixels(shape, coverage, colour)));
+            }
+            return bitmaps;
+        }
+
+        /// <summary>
+        /// Hands the bitmaps to the overlay thread (none hides the overlays). Only called under the lock, so the overlay
+        /// thread gets shows and hides in the order they were decided on whichever thread.
+        /// </summary>
+        private static void Show(IntPtr taskbarHwnd, List<(int x, int y, int w, int h, uint[] pixels)> bitmaps)
+        {
             overlayThread.Value.BeginInvoke(new Action(() => ShowOverlays(taskbarHwnd, bitmaps)));
         }
 
@@ -180,12 +203,13 @@ namespace RoundedTB
         {
             lock (sync)
             {
-                if (!overlays.ContainsKey(taskbarHwnd))
+                if (!overlays.TryGetValue(taskbarHwnd, out OverlaySet set))
                 {
                     return;
                 }
+                set.Edges = null; // Nothing to repaint until the shapes are applied again
+                Show(taskbarHwnd, new List<(int, int, int, int, uint[])>());
             }
-            overlayThread.Value.BeginInvoke(new Action(() => ShowOverlays(taskbarHwnd, new List<(int, int, int, int, uint[])>())));
         }
 
         /// <summary>
@@ -215,26 +239,49 @@ namespace RoundedTB
         }
 
         /// <summary>
-        /// True when the taskbar's colour has drifted from the one the overlays were drawn with (theme change,
-        /// different wallpaper under the acrylic...), meaning the overlays should be redrawn.
+        /// Samples the taskbar colour and, when it has drifted from the one the overlays were drawn with (theme change,
+        /// different wallpaper under the acrylic...), repaints the overlays and the Control Center in the new colour.
+        /// The shapes and the taskbar region stay as they are.
         /// </summary>
-        public static bool ColourChanged(Types.Taskbar taskbar)
+        public static bool RecolourIfChanged(Types.Taskbar taskbar)
         {
             OverlaySet set;
+            int sampleX, sampleY;
             lock (sync)
             {
-                if (!overlays.TryGetValue(taskbar.TaskbarHwnd, out set) || set.Windows.Count == 0)
+                if (!overlays.TryGetValue(taskbar.TaskbarHwnd, out set) || set.Edges == null)
                 {
                     return false;
                 }
+                sampleX = set.SampleX;
+                sampleY = set.SampleY;
             }
-            uint now = SamplePixel(taskbar.TaskbarRect.Left + set.SampleX, taskbar.TaskbarRect.Top + set.SampleY);
+            uint now = SamplePixel(taskbar.TaskbarRect.Left + sampleX, taskbar.TaskbarRect.Top + sampleY);
+
+            List<(int x, int y, Shape shape, byte[] coverage)> edges;
             uint average;
             lock (sync)
             {
                 average = set.AddSample(now);
+                edges = set.Edges;
+                if (edges == null || ColourDistance(average, set.Colour) <= 10)
+                {
+                    return false;
+                }
             }
-            return ColourDistance(average, set.Colour) > 10;
+
+            List<(int x, int y, int w, int h, uint[] pixels)> bitmaps = BuildBitmaps(edges, average);
+            lock (sync)
+            {
+                if (set.Edges != edges)
+                {
+                    return false; // Reshaped or hidden in the meantime, which painted the right thing already
+                }
+                set.Colour = average;
+                Show(taskbar.TaskbarHwnd, bitmaps);
+            }
+            ControlCenter.ControlCenterManager.Recolour(taskbar.TaskbarHwnd, average);
+            return true;
         }
 
         // ---------------------------------------------------------------- geometry

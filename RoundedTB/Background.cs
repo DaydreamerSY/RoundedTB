@@ -21,6 +21,38 @@ namespace RoundedTB
         // right-hand side of the taskbar jump.
         const int TraySettleMilliseconds = 350;
 
+        // The layout is read through UI Automation, which costs CPU in both RoundedTB and explorer, so it isn't read on
+        // every pass: only while something is happening (an app window appeared or disappeared, see TaskbarEvents, or
+        // the layout is still moving), and once a second otherwise, which catches the rest (tray icons, a wider clock).
+        static readonly TimeSpan AwakeAfterChange = TimeSpan.FromSeconds(2);
+        static readonly TimeSpan IdleLayoutInterval = TimeSpan.FromSeconds(1);
+        DateTime awakeUntil = DateTime.MinValue;
+        DateTime nextIdleRead = DateTime.MinValue;
+        long lastEventSeen;
+
+        // The previous read of each taskbar. "Moving" means differing from that, not from what was last applied: a
+        // change the loop deliberately ignores (a tray a couple of pixels wider, an update that isn't valid yet) would
+        // otherwise keep it reading at full speed for good.
+        readonly Dictionary<IntPtr, (LocalPInvoke.RECT taskbar, LocalPInvoke.RECT appList, LocalPInvoke.RECT tray, LocalPInvoke.RECT widgets)> lastReads = new();
+
+        void StayAwake()
+        {
+            awakeUntil = DateTime.UtcNow + AwakeAfterChange;
+        }
+
+        // Call straight after reading, before anything adjusts the read
+        void NoteRead(Types.Taskbar read)
+        {
+            var rects = (taskbar: read.TaskbarRect, appList: read.AppListRect, tray: read.TrayRect, widgets: read.WidgetsRect);
+            if (!lastReads.TryGetValue(read.TaskbarHwnd, out var previous)
+                || !SameRect(previous.taskbar, rects.taskbar) || !SameRect(previous.appList, rects.appList)
+                || !SameRect(previous.tray, rects.tray) || !SameRect(previous.widgets, rects.widgets))
+            {
+                StayAwake();
+            }
+            lastReads[read.TaskbarHwnd] = rects;
+        }
+
         // Watched by MainWindow: if the loop stops ticking, the log says which step it got stuck in
         static long heartbeatTicks = DateTime.UtcNow.Ticks;
         static volatile string step = "starting";
@@ -84,30 +116,26 @@ namespace RoundedTB
                         infrequentCount++;
                         if (infrequentCount == 10)
                         {
-                            // Check to see if settings need to be shown
-                            List<IntPtr> windowList = Interaction.GetTopLevelWindows();
-                            foreach (IntPtr hwnd in windowList)
+                            // Check to see if settings need to be shown: a second RoundedTB renames our window to ask.
+                            // Only our own window is read; scanning every window on the desktop each second cost more
+                            // CPU than the rest of the loop.
+                            IntPtr hwnd = mw.MainHwnd;
+                            if (hwnd != IntPtr.Zero)
                             {
-                                StringBuilder windowClass = new StringBuilder(1024);
-                                StringBuilder windowTitle = new StringBuilder(1024);
-                                try
+                                StringBuilder windowTitle = new StringBuilder(64);
+                                LocalPInvoke.InternalGetWindowText(hwnd, windowTitle, 64);
+                                if (windowTitle.ToString() == "RoundedTB_SettingsRequest")
                                 {
-                                    LocalPInvoke.GetClassName(hwnd, windowClass, 1024);
-                                    LocalPInvoke.InternalGetWindowText(hwnd, windowTitle, 1024);
-
-                                    if (windowClass.ToString().Contains("HwndWrapper[RoundedTB.exe") && windowTitle.ToString() == "RoundedTB_SettingsRequest")
+                                    mw.Dispatcher.BeginInvoke(() =>
                                     {
-                                        mw.Dispatcher.BeginInvoke(() =>
-                                        {
-                                            if (mw.Visibility != Visibility.Visible)
-                                            {
-                                                mw.ShowMenuItem_Click(null, null);
-                                            }
-                                        });
+                                        // On the window's own thread: from here it would wait for that thread
                                         LocalPInvoke.SetWindowText(hwnd, "RoundedTB");
-                                    }
+                                        if (mw.Visibility != Visibility.Visible)
+                                        {
+                                            mw.ShowMenuItem_Click(null, null);
+                                        }
+                                    });
                                 }
-                                catch (Exception) { }
                             }
 
                             // Update tray icon (without waiting for the UI thread)
@@ -150,6 +178,21 @@ namespace RoundedTB
                             // Forcefully reset taskbars if the taskbar count or main taskbar handle has changed
                             taskbars = Taskbar.GenerateTaskbarInfo();
                             Debug.WriteLine("Regenerating taskbar info");
+                            StayAwake();
+                        }
+
+                        // Is the layout worth reading on this pass?
+                        long lastEvent = TaskbarEvents.LastEventTicks;
+                        if (lastEvent != lastEventSeen)
+                        {
+                            lastEventSeen = lastEvent;
+                            StayAwake();
+                        }
+                        DateTime now = DateTime.UtcNow;
+                        bool layoutDue = now < awakeUntil || now >= nextIdleRead;
+                        if (layoutDue)
+                        {
+                            nextIdleRead = now + IdleLayoutInterval;
                         }
 
                         for (int current = 0; current < taskbars.Count; current++)
@@ -159,24 +202,8 @@ namespace RoundedTB
                             {
                                 taskbars = Taskbar.GenerateTaskbarInfo();
                                 Debug.WriteLine("Regenerating taskbar info due to a missing handle");
+                                StayAwake();
                                 break;
-                            }
-                            // Get the latest quick details of this taskbar
-                            Beat($"reading the layout of taskbar {current} (UI Automation)");
-                            Types.Taskbar newTaskbar = Taskbar.GetQuickTaskbarRects(taskbars[current].TaskbarHwnd, taskbars[current].TrayHwnd, taskbars[current].AppListHwnd);
-
-                            // Only follow tray size changes once they've settled (see TraySettleMilliseconds)
-                            if (!SameRect(newTaskbar.TrayRect, taskbars[current].TrayRect) && !ModernTaskbar.IsEmpty(taskbars[current].TrayRect))
-                            {
-                                if (!SameRect(newTaskbar.TrayRect, taskbars[current].PendingTrayRect))
-                                {
-                                    taskbars[current].PendingTrayRect = newTaskbar.TrayRect;
-                                    taskbars[current].PendingTraySince = DateTime.UtcNow;
-                                }
-                                if ((DateTime.UtcNow - taskbars[current].PendingTraySince).TotalMilliseconds < TraySettleMilliseconds)
-                                {
-                                    newTaskbar.TrayRect = taskbars[current].TrayRect;
-                                }
                             }
 
                             // Our corner overlays and the Control Center are topmost windows: hide them while a fullscreen
@@ -197,10 +224,12 @@ namespace RoundedTB
                                 }
                             }
 
+                            // The corners and the Control Center follow the taskbar colour. Only they are repainted when it
+                            // changes: the shape of the dock is the same, so its region is left alone.
                             Beat($"sampling the colour of taskbar {current}");
-                            if (checkColours && !taskbars[current].TaskbarHidden && CornerSmoothing.ColourChanged(taskbars[current]))
+                            if (checkColours && !taskbars[current].TaskbarHidden && !taskbars[current].FullscreenCovered)
                             {
-                                taskbars[current].Ignored = true;
+                                CornerSmoothing.RecolourIfChanged(taskbars[current]);
                             }
 
 
@@ -326,9 +355,34 @@ namespace RoundedTB
                             }
 
 
-                            // If the taskbar's overall rect has changed, update it. If it's simple, just update. If it's dynamic, check it's a valid change, then update it.
                             // Newer explorer builds occasionally drop the window region (e.g. after a theme/DPI change), so re-apply it when it's gone
-                            if (Taskbar.TaskbarRefreshRequired(taskbars[current], newTaskbar, settings.IsDynamic) || taskbars[current].Ignored || redrawOverride || Taskbar.RegionMissing(taskbars[current].TaskbarHwnd))
+                            bool regionMissing = Taskbar.RegionMissing(taskbars[current].TaskbarHwnd);
+                            if (!layoutDue && !taskbars[current].Ignored && !redrawOverride && !regionMissing)
+                            {
+                                continue; // Nothing happened and no read is due: leave this taskbar alone
+                            }
+
+                            // Get the latest quick details of this taskbar
+                            Beat($"reading the layout of taskbar {current} (UI Automation)");
+                            Types.Taskbar newTaskbar = Taskbar.GetQuickTaskbarRects(taskbars[current].TaskbarHwnd, taskbars[current].TrayHwnd, taskbars[current].AppListHwnd);
+                            NoteRead(newTaskbar);
+
+                            // Only follow tray size changes once they've settled (see TraySettleMilliseconds)
+                            if (!SameRect(newTaskbar.TrayRect, taskbars[current].TrayRect) && !ModernTaskbar.IsEmpty(taskbars[current].TrayRect))
+                            {
+                                if (!SameRect(newTaskbar.TrayRect, taskbars[current].PendingTrayRect))
+                                {
+                                    taskbars[current].PendingTrayRect = newTaskbar.TrayRect;
+                                    taskbars[current].PendingTraySince = DateTime.UtcNow;
+                                }
+                                if ((DateTime.UtcNow - taskbars[current].PendingTraySince).TotalMilliseconds < TraySettleMilliseconds)
+                                {
+                                    newTaskbar.TrayRect = taskbars[current].TrayRect;
+                                }
+                            }
+
+                            // If the taskbar's overall rect has changed, update it. If it's simple, just update. If it's dynamic, check it's a valid change, then update it.
+                            if (Taskbar.TaskbarRefreshRequired(taskbars[current], newTaskbar, settings.IsDynamic) || taskbars[current].Ignored || redrawOverride || regionMissing)
                             {
                                 Debug.WriteLine($"Refresh required on taskbar {current}");
                                 Beat($"applying the region to taskbar {current}");

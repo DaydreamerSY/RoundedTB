@@ -47,6 +47,10 @@ namespace RoundedTB
         public Background background;
         public Interaction interaction;
         private HwndSource source;
+
+        // The settings window's handle, for the background loop: a second RoundedTB asks this one to show its settings
+        // by renaming this window (see the startup check), so it's the only window that needs watching
+        public volatile IntPtr MainHwnd = IntPtr.Zero;
         public int selectedSegment = 0; // 0 = Simple, 1 = AppList, 2 = Tray, 3 = Widgets
         public int version = -1;
         /// <summary>
@@ -121,14 +125,15 @@ namespace RoundedTB
                 logPath = Path.Combine(Windows.Storage.ApplicationData.Current.RoamingFolder.Path, "rtb.log");
             }
 
-            if (System.IO.File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), "RoundedTB.lnk")) && !IsRunningAsUWP())
+            if (!IsRunningAsUWP())
             {
-                StartupCheckBox.IsChecked = true;
+                SyncStartupCheckBoxes();
                 ShowMenuItem.Header = "Show RoundedTB";
             }
             taskbarThread.WorkerSupportsCancellation = true;
             taskbarThread.WorkerReportsProgress = true;
             taskbarThread.DoWork +=background.DoWork;
+            TaskbarEvents.Start(); // Lets the loop know when apps open or close instead of asking the taskbar all the time
 
             // If the background loop ever stops ticking, write down where it got stuck (it once froze the dock silently)
             System.Windows.Threading.DispatcherTimer loopWatchdog = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
@@ -452,21 +457,92 @@ namespace RoundedTB
             }
         }
 
+        // Which tray icon is showing: the black glyph (light taskbar) or the white one (dark taskbar); null before the first check
+        private bool? trayIconIsLight;
+        private int trayPromotionAttempts;
+
+        /// <summary>
+        /// Keeps the tray icon readable on the taskbar's theme, and visible on the taskbar. Runs about once a second.
+        /// </summary>
         public void TrayIconCheck()
         {
-            
-            Uri resLight = new("pack://application:,,,/res/traylight.ico");
-            Uri resDark = new("pack://application:,,,/res/traydark.ico");
-            WPFUI.Theme.Style style = WPFUI.Theme.Manager.GetSystemTheme();
+            bool light = TaskbarIsLight();
+            if (trayIconIsLight != light)
+            {
+                trayIconIsLight = light;
+                mainTitleBar.NotifyIconImage = new System.Windows.Media.Imaging.BitmapImage(
+                    new Uri(light ? "pack://application:,,,/res/traylight.ico" : "pack://application:,,,/res/traydark.ico"));
+                // WPF-UI reads the image only when it creates the icon (once the title bar has loaded)
+                if (mainTitleBar.IsLoaded)
+                {
+                    mainTitleBar.ResetIcon();
+                }
+            }
 
-            //if (style == WPFUI.Theme.Style.Light)
-            //{
-            //    mainTitleBar.NotifyIconImage = new System.Windows.Media.Imaging.BitmapImage(resLight);
-            //}
-            //else
-            //{
-            //    mainTitleBar.NotifyIconImage = new System.Windows.Media.Imaging.BitmapImage(resDark);
-            //}
+            // Windows 11 puts new tray icons behind the ^ button, where RoundedTB's was easy to miss. Show it on the
+            // taskbar, unless the user has decided either way in Settings > Personalisation > Taskbar > Other system
+            // tray icons. Explorer registers the icon a moment after it's added, hence a few attempts.
+            if (trayPromotionAttempts < 30 && mainTitleBar.IsLoaded)
+            {
+                trayPromotionAttempts++;
+                switch (PromoteTrayIcon())
+                {
+                    case TrayPromotion.Promoted:
+                        trayPromotionAttempts = int.MaxValue;
+                        interaction.AddLog("Tray icon: shown on the taskbar");
+                        mainTitleBar.ResetIcon(); // Added again, explorer reads the setting
+                        break;
+                    case TrayPromotion.AlreadyDecided:
+                        trayPromotionAttempts = int.MaxValue;
+                        break;
+                }
+            }
+        }
+
+        private static bool TaskbarIsLight()
+        {
+            try
+            {
+                using RegistryKey key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+                return key?.GetValue("SystemUsesLightTheme") is int value && value == 1;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        private enum TrayPromotion { NotFound, AlreadyDecided, Promoted }
+
+        private static TrayPromotion PromoteTrayIcon()
+        {
+            try
+            {
+                string exe = Environment.ProcessPath;
+                using RegistryKey icons = Registry.CurrentUser.OpenSubKey(@"Control Panel\NotifyIconSettings");
+                if (icons == null || exe == null)
+                {
+                    return TrayPromotion.NotFound;
+                }
+                foreach (string name in icons.GetSubKeyNames())
+                {
+                    using RegistryKey icon = icons.OpenSubKey(name, true);
+                    if (icon == null || !string.Equals(icon.GetValue("ExecutablePath") as string, exe, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+                    if (icon.GetValue("IsPromoted") != null)
+                    {
+                        return TrayPromotion.AlreadyDecided;
+                    }
+                    icon.SetValue("IsPromoted", 1, RegistryValueKind.DWord);
+                    return TrayPromotion.Promoted;
+                }
+            }
+            catch (Exception)
+            {
+            }
+            return TrayPromotion.NotFound;
         }
 
 
@@ -529,6 +605,7 @@ namespace RoundedTB
             {
                 interaction.AddLog($"Couldn't apply the settings right away: {aaaa}");
             }
+            TaskbarEvents.Poke(); // New settings can move things around (e.g. centring): have the loop look closely for a bit
 
             // The loop reads the settings on every pass, so it only needs starting when it isn't running. It used to be
             // cancelled and restarted here, waiting for it without a time limit, which hung this window when it was stuck.
@@ -656,15 +733,44 @@ namespace RoundedTB
             }
             else
             {
-                if (System.IO.File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), "RoundedTB.lnk")))
+                try
                 {
-                    System.IO.File.Delete(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), "RoundedTB.lnk"));
+                    if (System.IO.File.Exists(StartupShortcutPath))
+                    {
+                        System.IO.File.Delete(StartupShortcutPath);
+                    }
+                    else
+                    {
+                        EnableStartup();
+                    }
                 }
-                else
+                catch (Exception ex)
                 {
-                    EnableStartup();
+                    interaction.AddLog($"Couldn't change the startup shortcut: {ex.Message}");
                 }
             }
+            SyncStartupCheckBoxes();
+        }
+
+        private static string StartupShortcutPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), "RoundedTB.lnk");
+
+        // Same switch in two places: the settings window and the tray icon's menu
+        private void startWithWindowsCheckBox_Click(object sender, RoutedEventArgs e)
+        {
+            Startup_Clicked(sender, e);
+        }
+
+        /// <summary>
+        /// Shows whether RoundedTB starts with Windows on both switches.
+        /// </summary>
+        private void SyncStartupCheckBoxes()
+        {
+            if (!IsRunningAsUWP())
+            {
+                StartupCheckBox.IsChecked = System.IO.File.Exists(StartupShortcutPath);
+            }
+            startWithWindowsCheckBox.IsChecked = StartupCheckBox.IsChecked;
+            startWithWindowsCheckBox.IsEnabled = StartupCheckBox.IsEnabled;
         }
 
         public void EnableStartup()
@@ -782,6 +888,7 @@ namespace RoundedTB
                     StartupCheckBox.Content = "Run at startup";
                     break;
             }
+            SyncStartupCheckBoxes();
         }
 
         // Checks if running as a UWP app
@@ -937,6 +1044,7 @@ namespace RoundedTB
 
             IntPtr handle = new WindowInteropHelper(this).Handle;
             source = HwndSource.FromHwnd(handle);
+            MainHwnd = handle;
             source.AddHook(interaction.HwndHook);
             bool wtf = LocalPInvoke.RegisterHotKey(handle, 9000, 0x8, 0x71);
             Debug.WriteLine("KEY: " + wtf);

@@ -28,12 +28,24 @@
 >   monitor.
 > - Launching RoundedTB yourself opens the settings window. Windows 11 hides new tray icons in the `^` overflow, so
 >   this used to look like nothing happened. Runs from the startup shortcut stay in the background.
+> - **Start with Windows** is a checkbox in the settings window now (top right of the taskbar preview), not only in
+>   the tray icon's right-click menu. It adds a shortcut to your Startup folder that runs RoundedTB in the background.
+> - **Tray icon you can see.** It used to be a white glyph whatever the theme, nearly invisible on a light taskbar.
+>   It now follows the taskbar's light/dark theme, and RoundedTB asks Windows once to show it on the taskbar instead
+>   of behind `^`. If you hide or show it yourself in *Settings > Personalisation > Taskbar > Other system tray
+>   icons*, that choice is kept.
+> - **Watches the taskbar instead of polling it.** Reading the taskbar layout through UI Automation costs CPU in
+>   RoundedTB and in explorer, and it used to happen 10 times a second. Now Windows tells RoundedTB when an app
+>   window opens, closes or moves between virtual desktops, and the layout is read quickly only then, until it
+>   settles. Otherwise it's read once a second, for the changes Windows doesn't announce (tray icons, a wider clock).
+>   Nothing is redrawn unless something changed. On the test machine RoundedTB went from ~2.4% to ~0.7% of one core.
 > - "Show tray/widgets on hover" now keeps state per taskbar and only redraws when it changes. It used to flip-flop
 >   with two or more monitors and redraw constantly.
 > - **Anti-aliased corners.** Window regions are 1-bit, which is why rounded taskbars always looked jagged.
 >   The region now keeps only the fully covered pixels, and a click-through overlay paints the edge pixels in the
 >   taskbar's colour at partial alpha. The colour is re-sampled every ~2 s, so theme and wallpaper changes are picked
->   up. Set `"DisableCornerSmoothing": true` in `rtb.json` to turn it off.
+>   up; only the corners (and the Control Center) are repainted then, not the whole dock. Set
+>   `"DisableCornerSmoothing": true` in `rtb.json` to turn it off.
 > - No more jump on the right-hand side when opening the hidden-icons `^` flyout: tray size changes are only
 >   followed once they've settled, and the region is only re-applied when it actually changed.
 > - Dock preset floats 2px: Windows draws the running-app indicator ~5px above the bottom of the 48px taskbar, and
