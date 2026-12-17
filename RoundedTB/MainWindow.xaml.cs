@@ -457,21 +457,31 @@ namespace RoundedTB
             }
         }
 
-        // Which tray icon is showing: the black glyph (light taskbar) or the white one (dark taskbar); null before the first check
-        private bool? trayIconIsLight;
+        // The tray icon that's showing: black glyph for a light taskbar or white for a dark one, and its size in pixels.
+        // Null until the first check.
+        private (bool light, int size)? trayIconLook;
         private int trayPromotionAttempts;
+        private int taskbarCreatedMessage;
 
         /// <summary>
-        /// Keeps the tray icon readable on the taskbar's theme, and visible on the taskbar. Runs about once a second.
+        /// Keeps the tray icon readable on the taskbar's theme, sharp at its scaling, and on the taskbar rather than behind
+        /// the ^ button. Runs once before the window loads, so the icon is right from the start, then about once a second.
         /// </summary>
         public void TrayIconCheck()
         {
-            bool light = TaskbarIsLight();
-            if (trayIconIsLight != light)
+            int size = TrayIcon.Size();
+            (bool light, int size) look = (TrayIcon.TaskbarIsLight(), size > 0 ? size : trayIconLook?.size ?? 16);
+            if (trayIconLook != look)
             {
-                trayIconIsLight = light;
-                mainTitleBar.NotifyIconImage = new System.Windows.Media.Imaging.BitmapImage(
-                    new Uri(light ? "pack://application:,,,/res/traylight.ico" : "pack://application:,,,/res/traydark.ico"));
+                trayIconLook = look;
+                try
+                {
+                    mainTitleBar.NotifyIconImage = TrayIcon.Image(look.light, look.size);
+                }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine($"Tray icon image: {ex.Message}"); // Keeps the previous image
+                }
                 // WPF-UI reads the image only when it creates the icon (once the title bar has loaded)
                 if (mainTitleBar.IsLoaded)
                 {
@@ -479,70 +489,40 @@ namespace RoundedTB
                 }
             }
 
-            // Windows 11 puts new tray icons behind the ^ button, where RoundedTB's was easy to miss. Show it on the
-            // taskbar, unless the user has decided either way in Settings > Personalisation > Taskbar > Other system
-            // tray icons. Explorer registers the icon a moment after it's added, hence a few attempts.
+            // Explorer registers the icon a moment after it's added, hence a few attempts
             if (trayPromotionAttempts < 30 && mainTitleBar.IsLoaded)
             {
                 trayPromotionAttempts++;
-                switch (PromoteTrayIcon())
+                switch (TrayIcon.Promote())
                 {
-                    case TrayPromotion.Promoted:
+                    case TrayIcon.Promotion.Promoted:
                         trayPromotionAttempts = int.MaxValue;
                         interaction.AddLog("Tray icon: shown on the taskbar");
                         mainTitleBar.ResetIcon(); // Added again, explorer reads the setting
                         break;
-                    case TrayPromotion.AlreadyDecided:
+                    case TrayIcon.Promotion.AlreadyDecided:
                         trayPromotionAttempts = int.MaxValue;
                         break;
                 }
             }
         }
 
-        private static bool TaskbarIsLight()
+        // WPF-UI doesn't add the tray icon again when explorer restarts. Explorer also sends TaskbarCreated when the
+        // scaling changes, so the image is made again first.
+        private IntPtr TrayIconHook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
-            try
+            if (msg == taskbarCreatedMessage && taskbarCreatedMessage != 0)
             {
-                using RegistryKey key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
-                return key?.GetValue("SystemUsesLightTheme") is int value && value == 1;
-            }
-            catch (Exception)
-            {
-                return false;
-            }
-        }
-
-        private enum TrayPromotion { NotFound, AlreadyDecided, Promoted }
-
-        private static TrayPromotion PromoteTrayIcon()
-        {
-            try
-            {
-                string exe = Environment.ProcessPath;
-                using RegistryKey icons = Registry.CurrentUser.OpenSubKey(@"Control Panel\NotifyIconSettings");
-                if (icons == null || exe == null)
+                Dispatcher.BeginInvoke(new Action(() =>
                 {
-                    return TrayPromotion.NotFound;
-                }
-                foreach (string name in icons.GetSubKeyNames())
-                {
-                    using RegistryKey icon = icons.OpenSubKey(name, true);
-                    if (icon == null || !string.Equals(icon.GetValue("ExecutablePath") as string, exe, StringComparison.OrdinalIgnoreCase))
+                    if (mainTitleBar.IsLoaded)
                     {
-                        continue;
+                        trayIconLook = null;
+                        TrayIconCheck();
                     }
-                    if (icon.GetValue("IsPromoted") != null)
-                    {
-                        return TrayPromotion.AlreadyDecided;
-                    }
-                    icon.SetValue("IsPromoted", 1, RegistryValueKind.DWord);
-                    return TrayPromotion.Promoted;
-                }
+                }));
             }
-            catch (Exception)
-            {
-            }
-            return TrayPromotion.NotFound;
+            return IntPtr.Zero;
         }
 
 
@@ -1046,6 +1026,8 @@ namespace RoundedTB
             source = HwndSource.FromHwnd(handle);
             MainHwnd = handle;
             source.AddHook(interaction.HwndHook);
+            taskbarCreatedMessage = TrayIcon.ListenForTaskbarCreated(handle);
+            source.AddHook(TrayIconHook);
             bool wtf = LocalPInvoke.RegisterHotKey(handle, 9000, 0x8, 0x71);
             Debug.WriteLine("KEY: " + wtf);
             Debug.WriteLine(handle);

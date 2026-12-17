@@ -31,9 +31,10 @@
 > - **Start with Windows** is a checkbox in the settings window now (top right of the taskbar preview), not only in
 >   the tray icon's right-click menu. It adds a shortcut to your Startup folder that runs RoundedTB in the background.
 > - **Tray icon you can see.** It used to be a white glyph whatever the theme, nearly invisible on a light taskbar.
->   It now follows the taskbar's light/dark theme, and RoundedTB asks Windows once to show it on the taskbar instead
->   of behind `^`. If you hide or show it yourself in *Settings > Personalisation > Taskbar > Other system tray
->   icons*, that choice is kept.
+>   It now follows the taskbar's light/dark theme, at the size the taskbar's scaling asks for, and RoundedTB asks
+>   Windows once to show it on the taskbar instead of behind `^`. If you hide or show it yourself in *Settings >
+>   Personalisation > Taskbar > Other system tray icons*, that choice is kept. It also comes back when Explorer
+>   restarts, which it didn't before.
 > - **Watches the taskbar instead of polling it.** Reading the taskbar layout through UI Automation costs CPU in
 >   RoundedTB and in explorer, and it used to happen 10 times a second. Now Windows tells RoundedTB when an app
 >   window opens, closes or moves between virtual desktops, and the layout is read quickly only then, until it
